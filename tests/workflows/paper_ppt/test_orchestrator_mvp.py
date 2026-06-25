@@ -37,3 +37,19 @@ async def test_mvp_orchestrator_writes_artifacts_and_completes(tmp_path: Path) -
     assert (tmp_path / "svg_output" / "slide_001.svg").exists()
     assert (tmp_path / "svg_output" / "slide_002.svg").exists()
     assert (tmp_path / "notes" / "slide_001.md").exists()
+
+
+@pytest.mark.asyncio
+async def test_mvp_orchestrator_uses_supported_progress_stages(tmp_path: Path) -> None:
+    events = [
+        event
+        async for event in run_paper_ppt_agent_mvp(
+            DummyRequest(),
+            project_dir=tmp_path,
+            runner_factory=lambda store: FakeRoleRunner(store),
+            export=False,
+        )
+    ]
+
+    assert {event.stage for event in events} <= {"agent", "export"}
+    assert any(event.data and event.data.get("phase") == "research" for event in events)

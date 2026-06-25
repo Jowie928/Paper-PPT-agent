@@ -184,6 +184,14 @@ def _agent_runtime_from_job(job: Any) -> str:
     return "claude_code"
 
 
+def _requires_model_config(generation_backend: str, agent_config: Any | None) -> bool:
+    if generation_backend == "provider":
+        return True
+    runtime = getattr(agent_config, "runtime", None)
+    workflow = getattr(agent_config, "workflow", None)
+    return runtime == "external_api" and workflow == "paper_ppt_mvp"
+
+
 @router.post("/generate", response_model=GenerateResponse)
 async def generate_presentation(request: GenerateRequest) -> GenerateResponse:
     from backend.orchestrator.pipeline import GenerationRequest
@@ -197,34 +205,37 @@ async def generate_presentation(request: GenerateRequest) -> GenerateResponse:
 
     generation_backend = request.options.generation_backend
     model_settings = request.model_settings
-    if generation_backend == "provider" and model_settings is None:
+    if _requires_model_config(generation_backend, request.options.agent_config) and model_settings is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Provider generation requires model_config.",
+            detail="This generation path requires model_config.",
         )
     if generation_backend == "agent":
-        from backend.orchestrator.agent_pipeline import agent_runtime_defaults, agent_runtime_status
-
         runtime = (
             request.options.agent_config.runtime
             if request.options.agent_config
             else "claude_code"
         )
-        runtime_status = await agent_runtime_status(runtime)
-        if not runtime_status.get("available"):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=runtime_status.get("message") or f"Agent runtime '{runtime}' is not ready.",
-            )
-        agent_defaults = agent_runtime_defaults(runtime)
+        if runtime == "external_api":
+            agent_defaults = {"model": model_settings.model if model_settings else "external-api"}
+        else:
+            from backend.orchestrator.agent_pipeline import agent_runtime_defaults, agent_runtime_status
+
+            runtime_status = await agent_runtime_status(runtime)
+            if not runtime_status.get("available"):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=runtime_status.get("message") or f"Agent runtime '{runtime}' is not ready.",
+                )
+            agent_defaults = agent_runtime_defaults(runtime)
     else:
         agent_defaults = {}
 
     job = session_manager.create_job(request.session_id)
     provider_label = (
-        model_settings.provider
-        if model_settings is not None
-        else f"agent:{(request.options.agent_config.runtime if request.options.agent_config else 'claude_code')}"
+        f"agent:{(request.options.agent_config.runtime if request.options.agent_config else 'claude_code')}"
+        if generation_backend == "agent"
+        else model_settings.provider
     )
     model_label = (
         model_settings.model

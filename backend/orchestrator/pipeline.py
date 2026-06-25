@@ -159,6 +159,20 @@ async def run_pipeline(
     Yields ProgressEvent at each stage transition.
     """
     if getattr(request, "generation_backend", "provider") == "agent":
+        agent_config = getattr(request, "agent_config", None) or {}
+        if agent_config.get("workflow") == "paper_ppt_mvp":
+            from backend.workflows.paper_ppt.orchestrator import run_paper_ppt_agent_mvp
+
+            async for event in run_paper_ppt_agent_mvp(request):
+                yield ProgressEvent(
+                    event.stage,
+                    event.status,
+                    event.message,
+                    event.progress,
+                    event.data,
+                )
+            return
+
         from .agent_pipeline import run_agent_pipeline
 
         async for event in run_agent_pipeline(request):

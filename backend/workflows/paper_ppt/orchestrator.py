@@ -50,21 +50,28 @@ async def run_paper_ppt_agent_mvp(
     runner = runner_factory(store) if runner_factory else _build_external_runner(request, store)
 
     yield PaperPPTProgressEvent(
-        "agent_prepare",
+        "agent",
         "started",
         "Preparing Paper-PPT agent workspace.",
         0.02,
-        data={"project_dir": str(project_path)},
+        data={"phase": "prepare", "project_dir": str(project_path)},
     )
     source_context = await _build_source_context(request, project_path)
     yield PaperPPTProgressEvent(
-        "agent_prepare",
+        "agent",
         "complete",
         "Paper-PPT agent workspace ready.",
         0.08,
+        data={"phase": "prepare"},
     )
 
-    yield PaperPPTProgressEvent("agent_research", "started", "Running Researcher.", 0.10)
+    yield PaperPPTProgressEvent(
+        "agent",
+        "started",
+        "Running Researcher.",
+        0.10,
+        data={"phase": "research"},
+    )
     research_task = AgentTask(
         "research",
         AgentRole.RESEARCHER,
@@ -76,14 +83,20 @@ async def run_paper_ppt_agent_mvp(
     _raise_if_failed(result)
     findings = store.validate_research()
     yield PaperPPTProgressEvent(
-        "agent_research",
+        "agent",
         "complete",
         "Research artifacts validated.",
         0.25,
-        data={"findings": len(findings)},
+        data={"phase": "research", "findings": len(findings)},
     )
 
-    yield PaperPPTProgressEvent("agent_storyboard", "started", "Running Storyboarder.", 0.28)
+    yield PaperPPTProgressEvent(
+        "agent",
+        "started",
+        "Running Storyboarder.",
+        0.28,
+        data={"phase": "storyboard"},
+    )
     storyboard_task = AgentTask(
         "storyboard",
         AgentRole.STORYBOARDER,
@@ -99,19 +112,19 @@ async def run_paper_ppt_agent_mvp(
     _raise_if_failed(result)
     slides = store.validate_storyboard(expected_slides=total_slides)
     yield PaperPPTProgressEvent(
-        "agent_storyboard",
+        "agent",
         "complete",
         "Storyboard artifacts validated.",
         0.38,
-        data={"total_slides": len(slides)},
+        data={"phase": "storyboard", "total_slides": len(slides)},
     )
 
     yield PaperPPTProgressEvent(
-        "agent_build",
+        "agent",
         "started",
         "Building slide SVGs.",
         0.40,
-        data={"total_slides": total_slides},
+        data={"phase": "build", "total_slides": total_slides},
     )
     for index, slide in enumerate(slides, start=1):
         slide_id = int(slide["slide_id"])
@@ -127,15 +140,27 @@ async def run_paper_ppt_agent_mvp(
         _raise_if_failed(result)
         store.validate_slide_svg(slide_id)
         yield PaperPPTProgressEvent(
-            "agent_build",
+            "agent",
             "progress",
             f"Built slide {index}/{total_slides}.",
             0.40 + (index / total_slides) * 0.25,
-            data={"page": slide_id},
+            data={"phase": "build", "page": slide_id},
         )
-    yield PaperPPTProgressEvent("agent_build", "complete", "Slide SVGs validated.", 0.66)
+    yield PaperPPTProgressEvent(
+        "agent",
+        "complete",
+        "Slide SVGs validated.",
+        0.66,
+        data={"phase": "build"},
+    )
 
-    yield PaperPPTProgressEvent("agent_review", "started", "Reviewing slide SVGs.", 0.68)
+    yield PaperPPTProgressEvent(
+        "agent",
+        "started",
+        "Reviewing slide SVGs.",
+        0.68,
+        data={"phase": "review"},
+    )
     for index, slide in enumerate(slides, start=1):
         slide_id = int(slide["slide_id"])
         task = AgentTask(
@@ -150,13 +175,19 @@ async def run_paper_ppt_agent_mvp(
         _raise_if_failed(result)
         store.validate_review(slide_id)
         yield PaperPPTProgressEvent(
-            "agent_review",
+            "agent",
             "progress",
             f"Reviewed slide {index}/{total_slides}.",
             0.68 + (index / total_slides) * 0.08,
-            data={"page": slide_id},
+            data={"phase": "review", "page": slide_id},
         )
-    yield PaperPPTProgressEvent("agent_review", "complete", "Review passed.", 0.78)
+    yield PaperPPTProgressEvent(
+        "agent",
+        "complete",
+        "Review passed.",
+        0.78,
+        data={"phase": "review"},
+    )
 
     if not export:
         yield PaperPPTProgressEvent(
