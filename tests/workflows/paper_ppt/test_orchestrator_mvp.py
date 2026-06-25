@@ -1,0 +1,39 @@
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+from backend.workflows.paper_ppt.orchestrator import run_paper_ppt_agent_mvp
+from backend.workflows.paper_ppt.runner import FakeRoleRunner
+
+
+@dataclass
+class DummyRequest:
+    job_id: str = "job-1"
+    canvas_format: str = "ppt169"
+    num_pages: int = 2
+    instruction: str = "Make a concise paper summary."
+    language: str = "zh"
+    detail_level: str = "normal"
+
+
+@pytest.mark.asyncio
+async def test_mvp_orchestrator_writes_artifacts_and_completes(tmp_path: Path) -> None:
+    events = []
+
+    async for event in run_paper_ppt_agent_mvp(
+        DummyRequest(),
+        project_dir=tmp_path,
+        runner_factory=lambda store: FakeRoleRunner(store),
+        export=False,
+    ):
+        events.append(event)
+
+    assert events[-1].stage == "export"
+    assert events[-1].status == "complete"
+    assert (tmp_path / "agent_artifacts" / "research" / "findings.json").exists()
+    assert (tmp_path / "agent_artifacts" / "storyboard" / "slide_specs.json").exists()
+    assert (tmp_path / "agent_artifacts" / "reviews" / "slide_001_round_0.json").exists()
+    assert (tmp_path / "svg_output" / "slide_001.svg").exists()
+    assert (tmp_path / "svg_output" / "slide_002.svg").exists()
+    assert (tmp_path / "notes" / "slide_001.md").exists()

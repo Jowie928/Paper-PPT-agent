@@ -1,0 +1,366 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+from backend.agent_runtime.llm import ProviderRoleModelClient
+from backend.agent_runtime.prompts import PromptSection, build_prompt
+from backend.agent_runtime.task import AgentRole, AgentTask
+from backend.config import settings
+from backend.generator.project_manager import get_notes, get_svg_files, init_project
+from backend.generator.svg_finalize import finalize_project
+from backend.generator.svg_to_pptx import create_pptx
+from backend.runtime import aoffload
+from backend.runtime.resource_gates import heavy_stage_slot
+from backend.workflows.paper_ppt.artifacts import PaperPPTArtifactStore
+from backend.workflows.paper_ppt.runner import ExternalApiRoleRunner
+
+
+@dataclass(frozen=True)
+class PaperPPTProgressEvent:
+    stage: str
+    status: str
+    message: str = ""
+    progress: float = 0.0
+    data: dict[str, Any] | None = None
+
+
+class RoleRunner(Protocol):
+    async def run(self, task: AgentTask):
+        ...
+
+
+RunnerFactory = Callable[[PaperPPTArtifactStore], RoleRunner]
+
+
+async def run_paper_ppt_agent_mvp(
+    request: Any,
+    *,
+    project_dir: str | Path | None = None,
+    runner_factory: RunnerFactory | None = None,
+    export: bool = True,
+) -> AsyncIterator[PaperPPTProgressEvent]:
+    run_id = str(getattr(request, "job_id", None) or "paper-ppt-agent")
+    total_slides = max(1, int(getattr(request, "num_pages", None) or 2))
+    project_path = _prepare_project_dir(request, project_dir)
+    store = PaperPPTArtifactStore(project_path, run_id=run_id)
+    store.initialize(total_slides=total_slides)
+    runner = runner_factory(store) if runner_factory else _build_external_runner(request, store)
+
+    yield PaperPPTProgressEvent(
+        "agent_prepare",
+        "started",
+        "Preparing Paper-PPT agent workspace.",
+        0.02,
+        data={"project_dir": str(project_path)},
+    )
+    source_context = await _build_source_context(request, project_path)
+    yield PaperPPTProgressEvent(
+        "agent_prepare",
+        "complete",
+        "Paper-PPT agent workspace ready.",
+        0.08,
+    )
+
+    yield PaperPPTProgressEvent("agent_research", "started", "Running Researcher.", 0.10)
+    research_task = AgentTask(
+        "research",
+        AgentRole.RESEARCHER,
+        project_path,
+        _research_prompt(request, source_context),
+        ["agent_artifacts/research/findings.json"],
+    )
+    result = await runner.run(research_task)
+    _raise_if_failed(result)
+    findings = store.validate_research()
+    yield PaperPPTProgressEvent(
+        "agent_research",
+        "complete",
+        "Research artifacts validated.",
+        0.25,
+        data={"findings": len(findings)},
+    )
+
+    yield PaperPPTProgressEvent("agent_storyboard", "started", "Running Storyboarder.", 0.28)
+    storyboard_task = AgentTask(
+        "storyboard",
+        AgentRole.STORYBOARDER,
+        project_path,
+        _storyboard_prompt(request, source_context, findings, total_slides),
+        [
+            "agent_artifacts/storyboard/deck_plan.json",
+            "agent_artifacts/storyboard/slide_specs.json",
+        ],
+        metadata={"total_slides": total_slides},
+    )
+    result = await runner.run(storyboard_task)
+    _raise_if_failed(result)
+    slides = store.validate_storyboard(expected_slides=total_slides)
+    yield PaperPPTProgressEvent(
+        "agent_storyboard",
+        "complete",
+        "Storyboard artifacts validated.",
+        0.38,
+        data={"total_slides": len(slides)},
+    )
+
+    yield PaperPPTProgressEvent(
+        "agent_build",
+        "started",
+        "Building slide SVGs.",
+        0.40,
+        data={"total_slides": total_slides},
+    )
+    for index, slide in enumerate(slides, start=1):
+        slide_id = int(slide["slide_id"])
+        task = AgentTask(
+            f"slide-{slide_id}",
+            AgentRole.SLIDE_BUILDER,
+            project_path,
+            _slide_prompt(request, source_context, slide),
+            [f"svg_output/slide_{slide_id:03d}.svg"],
+            metadata=slide,
+        )
+        result = await runner.run(task)
+        _raise_if_failed(result)
+        store.validate_slide_svg(slide_id)
+        yield PaperPPTProgressEvent(
+            "agent_build",
+            "progress",
+            f"Built slide {index}/{total_slides}.",
+            0.40 + (index / total_slides) * 0.25,
+            data={"page": slide_id},
+        )
+    yield PaperPPTProgressEvent("agent_build", "complete", "Slide SVGs validated.", 0.66)
+
+    yield PaperPPTProgressEvent("agent_review", "started", "Reviewing slide SVGs.", 0.68)
+    for index, slide in enumerate(slides, start=1):
+        slide_id = int(slide["slide_id"])
+        task = AgentTask(
+            f"review-{slide_id}",
+            AgentRole.REVIEWER,
+            project_path,
+            _review_prompt(slide_id),
+            [f"agent_artifacts/reviews/slide_{slide_id:03d}_round_0.json"],
+            metadata={"slide_id": slide_id},
+        )
+        result = await runner.run(task)
+        _raise_if_failed(result)
+        store.validate_review(slide_id)
+        yield PaperPPTProgressEvent(
+            "agent_review",
+            "progress",
+            f"Reviewed slide {index}/{total_slides}.",
+            0.68 + (index / total_slides) * 0.08,
+            data={"page": slide_id},
+        )
+    yield PaperPPTProgressEvent("agent_review", "complete", "Review passed.", 0.78)
+
+    if not export:
+        yield PaperPPTProgressEvent(
+            "export",
+            "complete",
+            "Paper-PPT agent workflow completed without PPTX export.",
+            1.0,
+            data={"project_dir": str(project_path)},
+        )
+        return
+
+    yield PaperPPTProgressEvent("postprocess", "started", "Finalizing SVGs.", 0.82)
+    async with heavy_stage_slot():
+        stats = await aoffload(finalize_project, project_path)
+    yield PaperPPTProgressEvent(
+        "postprocess",
+        "complete",
+        f"Processed {stats.get('total_files', 0)} files.",
+        0.90,
+    )
+
+    yield PaperPPTProgressEvent("export", "started", "Exporting PowerPoint.", 0.92)
+    svg_files = get_svg_files(project_path, source="final")
+    notes = get_notes(project_path, svg_files)
+    output_path = project_path / "exports" / "presentation_agent_mvp.pptx"
+    async with heavy_stage_slot():
+        await aoffload(
+            create_pptx,
+            svg_files,
+            output_path,
+            getattr(request, "canvas_format", "ppt169"),
+            notes,
+        )
+    yield PaperPPTProgressEvent(
+        "export",
+        "complete",
+        "Paper-PPT agent deck generated.",
+        1.0,
+        data={"output_path": str(output_path), "project_dir": str(project_path)},
+    )
+
+
+def _prepare_project_dir(request: Any, project_dir: str | Path | None) -> Path:
+    if project_dir is None:
+        return init_project(
+            name="paper_ppt_agent_mvp",
+            canvas_format=getattr(request, "canvas_format", "ppt169"),
+            base_dir=settings.workspaces_dir,
+        )
+    project_path = Path(project_dir).resolve()
+    project_path.mkdir(parents=True, exist_ok=True)
+    for subdir in ("svg_output", "svg_final", "notes", "exports", "sources"):
+        (project_path / subdir).mkdir(exist_ok=True)
+    return project_path
+
+
+def _build_external_runner(request: Any, store: PaperPPTArtifactStore) -> ExternalApiRoleRunner:
+    provider_name = str(getattr(request, "provider", None) or "openai")
+    api_key = str(getattr(request, "api_key", None) or "")
+    model = str(getattr(request, "model", None) or "")
+    if not api_key:
+        raise ValueError("External API agent workflow requires api_key.")
+    if not model:
+        raise ValueError("External API agent workflow requires model.")
+
+    from backend.llm import create_provider
+
+    provider = create_provider(
+        provider_name,
+        api_key,
+        base_url=getattr(request, "base_url", None),
+        deepseek_settings=getattr(request, "deepseek_settings", None),
+        openai_settings=getattr(request, "openai_settings", None),
+    )
+    return ExternalApiRoleRunner(
+        store,
+        client=ProviderRoleModelClient(provider),
+        model=model,
+    )
+
+
+async def _build_source_context(request: Any, project_dir: Path) -> dict[str, str]:
+    file_path = getattr(request, "file_path", None)
+    source_type = getattr(request, "source_type", None)
+    if not file_path or source_type not in {"pdf", "latex"}:
+        return {"title": "Untitled Paper", "abstract": "", "markdown": ""}
+
+    if source_type == "pdf":
+        from backend.parser.pdf_parser import PDFParser
+
+        parser = PDFParser()
+    else:
+        from backend.parser.latex_parser import LaTeXParser
+
+        parser = LaTeXParser()
+
+    async with heavy_stage_slot():
+        paper = await parser.parse(Path(file_path), project_dir / "sources")
+    markdown = paper.to_markdown()
+    (project_dir / "source_paper.md").write_text(markdown, encoding="utf-8")
+    return {
+        "title": paper.title,
+        "abstract": paper.abstract,
+        "markdown": markdown[:24000],
+    }
+
+
+def _research_prompt(request: Any, source_context: dict[str, str]) -> str:
+    return build_prompt(
+        [
+            PromptSection(
+                "system",
+                "You are the Researcher in a Paper-PPT multi-agent workflow.",
+                10,
+            ),
+            PromptSection(
+                "source",
+                _source_block(source_context),
+                20,
+            ),
+            PromptSection(
+                "user_request",
+                str(getattr(request, "instruction", "") or ""),
+                30,
+            ),
+            PromptSection(
+                "contract",
+                (
+                    "Return JSON only: {\"findings\": [{\"id\": \"f1\", "
+                    "\"summary\": \"...\", \"evidence\": []}]}. Include at least one finding."
+                ),
+                40,
+            ),
+        ]
+    )
+
+
+def _storyboard_prompt(
+    request: Any,
+    source_context: dict[str, str],
+    findings: list[dict[str, Any]],
+    total_slides: int,
+) -> str:
+    return build_prompt(
+        [
+            PromptSection("system", "You are the Storyboarder for a Paper-PPT deck.", 10),
+            PromptSection("source", _source_block(source_context), 20),
+            PromptSection("research_findings", str(findings), 30),
+            PromptSection(
+                "contract",
+                (
+                    f"Return JSON only with deck_plan and exactly {total_slides} slides: "
+                    "{\"deck_plan\": {\"title\": \"...\", \"target_slide_count\": N}, "
+                    "\"slides\": [{\"slide_id\": 1, \"title\": \"...\", "
+                    "\"key_message\": \"...\"}]}."
+                ),
+                40,
+            ),
+        ]
+    )
+
+
+def _slide_prompt(request: Any, source_context: dict[str, str], slide: dict[str, Any]) -> str:
+    return build_prompt(
+        [
+            PromptSection("system", "You are the SlideBuilder for a Paper-PPT deck.", 10),
+            PromptSection("slide_spec", str(slide), 20),
+            PromptSection("source", _source_block(source_context), 30),
+            PromptSection(
+                "contract",
+                (
+                    "Return JSON only: {\"slide_id\": <number>, \"svg\": \"<svg ...></svg>\", "
+                    "\"notes\": \"speaker notes\"}. SVG must be complete and valid."
+                ),
+                40,
+            ),
+        ]
+    )
+
+
+def _review_prompt(slide_id: int) -> str:
+    return build_prompt(
+        [
+            PromptSection("system", "You are the Reviewer for a Paper-PPT deck.", 10),
+            PromptSection(
+                "contract",
+                (
+                    f"Review slide {slide_id}. Return JSON only: "
+                    "{\"slide_id\": <number>, \"passed\": true, \"issues\": [], "
+                    "\"summary\": \"...\"}."
+                ),
+                20,
+            ),
+        ]
+    )
+
+
+def _source_block(source_context: dict[str, str]) -> str:
+    title = source_context.get("title") or "Untitled Paper"
+    abstract = source_context.get("abstract") or ""
+    markdown = source_context.get("markdown") or ""
+    return f"# {title}\n\n## Abstract\n{abstract}\n\n## Parsed Paper\n{markdown}"
+
+
+def _raise_if_failed(result: Any) -> None:
+    if not getattr(result, "ok", False):
+        raise RuntimeError(str(getattr(result, "error", None) or "Agent role failed."))
