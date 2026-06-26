@@ -5,9 +5,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from backend.academic.coordinator import AcademicCoordinator, CoordinatorDecision
+from backend.agent_runtime.handoff import HandoffSnapshot, HandoffWriter
 from backend.agent_runtime.llm import ProviderRoleModelClient
+from backend.agent_runtime.memory import FileMemoryStore
 from backend.agent_runtime.prompts import PromptSection, build_prompt
 from backend.agent_runtime.task import AgentRole, AgentTask
+from backend.agent_runtime.tool_provider import LocalToolProvider
 from backend.config import settings
 from backend.generator.project_manager import get_notes, get_svg_files, init_project
 from backend.generator.svg_finalize import finalize_project
@@ -47,6 +51,26 @@ async def run_paper_ppt_agent_mvp(
     project_path = _prepare_project_dir(request, project_dir)
     store = PaperPPTArtifactStore(project_path, run_id=run_id)
     store.initialize(total_slides=total_slides)
+    coordinator_decision = _select_workflow(request)
+    memory = FileMemoryStore(project_path)
+    tool_provider = LocalToolProvider()
+    memory.write(
+        "run",
+        {
+            "run_id": run_id,
+            "workflow_id": coordinator_decision.workflow.workflow_id,
+            "workflow_name": coordinator_decision.workflow.display_name,
+            "agent_team": list(coordinator_decision.agent_team),
+            "coordinator_reason": coordinator_decision.reason,
+        },
+    )
+    memory.write(
+        "project",
+        {
+            "canvas_format": getattr(request, "canvas_format", "ppt169"),
+            "target_slides": total_slides,
+        },
+    )
     runner = runner_factory(store) if runner_factory else _build_external_runner(request, store)
 
     yield PaperPPTProgressEvent(
@@ -54,7 +78,12 @@ async def run_paper_ppt_agent_mvp(
         "started",
         "Preparing Paper-PPT agent workspace.",
         0.02,
-        data={"phase": "prepare", "project_dir": str(project_path)},
+        data={
+            "phase": "prepare",
+            "project_dir": str(project_path),
+            "workflow_id": coordinator_decision.workflow.workflow_id,
+            "agent_team": coordinator_decision.agent_team,
+        },
     )
     source_context = await _build_source_context(request, project_path)
     yield PaperPPTProgressEvent(
@@ -78,6 +107,7 @@ async def run_paper_ppt_agent_mvp(
         project_path,
         _research_prompt(request, source_context),
         ["agent_artifacts/research/findings.json"],
+        metadata={"tools": _tool_names(tool_provider, AgentRole.RESEARCHER)},
     )
     result = await runner.run(research_task)
     _raise_if_failed(result)
@@ -88,6 +118,14 @@ async def run_paper_ppt_agent_mvp(
         "Research artifacts validated.",
         0.25,
         data={"phase": "research", "findings": len(findings)},
+    )
+    memory.merge("run", {"completed_steps": ["research"]})
+    _write_handoff(
+        project_path,
+        coordinator_decision,
+        completed_steps=("research",),
+        artifact_paths=("agent_artifacts/research/findings.json",),
+        next_step="Run planning agent.",
     )
 
     yield PaperPPTProgressEvent(
@@ -106,7 +144,10 @@ async def run_paper_ppt_agent_mvp(
             "agent_artifacts/storyboard/deck_plan.json",
             "agent_artifacts/storyboard/slide_specs.json",
         ],
-        metadata={"total_slides": total_slides},
+        metadata={
+            "total_slides": total_slides,
+            "tools": _tool_names(tool_provider, AgentRole.STORYBOARDER),
+        },
     )
     result = await runner.run(storyboard_task)
     _raise_if_failed(result)
@@ -117,6 +158,18 @@ async def run_paper_ppt_agent_mvp(
         "Storyboard artifacts validated.",
         0.38,
         data={"phase": "storyboard", "total_slides": len(slides)},
+    )
+    memory.merge("run", {"completed_steps": ["research", "planning"]})
+    _write_handoff(
+        project_path,
+        coordinator_decision,
+        completed_steps=("research", "planning"),
+        artifact_paths=(
+            "agent_artifacts/research/findings.json",
+            "agent_artifacts/storyboard/deck_plan.json",
+            "agent_artifacts/storyboard/slide_specs.json",
+        ),
+        next_step="Build slide SVGs.",
     )
 
     yield PaperPPTProgressEvent(
@@ -134,7 +187,7 @@ async def run_paper_ppt_agent_mvp(
             project_path,
             _slide_prompt(request, source_context, slide),
             [f"svg_output/slide_{slide_id:03d}.svg"],
-            metadata=slide,
+            metadata={**slide, "tools": _tool_names(tool_provider, AgentRole.SLIDE_BUILDER)},
         )
         result = await runner.run(task)
         _raise_if_failed(result)
@@ -153,6 +206,7 @@ async def run_paper_ppt_agent_mvp(
         0.66,
         data={"phase": "build"},
     )
+    memory.merge("run", {"completed_steps": ["research", "planning", "slide_build"]})
 
     yield PaperPPTProgressEvent(
         "agent",
@@ -169,7 +223,10 @@ async def run_paper_ppt_agent_mvp(
             project_path,
             _review_prompt(slide_id),
             [f"agent_artifacts/reviews/slide_{slide_id:03d}_round_0.json"],
-            metadata={"slide_id": slide_id},
+            metadata={
+                "slide_id": slide_id,
+                "tools": _tool_names(tool_provider, AgentRole.REVIEWER),
+            },
         )
         result = await runner.run(task)
         _raise_if_failed(result)
@@ -187,6 +244,23 @@ async def run_paper_ppt_agent_mvp(
         "Review passed.",
         0.78,
         data={"phase": "review"},
+    )
+    memory.merge(
+        "run",
+        {"completed_steps": ["research", "planning", "slide_build", "review"]},
+    )
+    _write_handoff(
+        project_path,
+        coordinator_decision,
+        completed_steps=("research", "planning", "slide_build", "review"),
+        artifact_paths=(
+            "agent_artifacts/research/findings.json",
+            "agent_artifacts/storyboard/deck_plan.json",
+            "agent_artifacts/storyboard/slide_specs.json",
+            "svg_output",
+            "agent_artifacts/reviews",
+        ),
+        next_step="Export the deck.",
     )
 
     if not export:
@@ -228,6 +302,33 @@ async def run_paper_ppt_agent_mvp(
         1.0,
         data={"output_path": str(output_path), "project_dir": str(project_path)},
     )
+    memory.merge(
+        "run",
+        {
+            "completed_steps": [
+                "research",
+                "planning",
+                "slide_build",
+                "review",
+                "export",
+            ],
+            "output_path": str(output_path),
+        },
+    )
+    _write_handoff(
+        project_path,
+        coordinator_decision,
+        completed_steps=("research", "planning", "slide_build", "review", "export"),
+        artifact_paths=(
+            "agent_artifacts/research/findings.json",
+            "agent_artifacts/storyboard/deck_plan.json",
+            "agent_artifacts/storyboard/slide_specs.json",
+            "svg_output",
+            "agent_artifacts/reviews",
+            str(output_path),
+        ),
+        next_step="Review the generated PPTX or start another academic workflow.",
+    )
 
 
 def _prepare_project_dir(request: Any, project_dir: str | Path | None) -> Path:
@@ -242,6 +343,43 @@ def _prepare_project_dir(request: Any, project_dir: str | Path | None) -> Path:
     for subdir in ("svg_output", "svg_final", "notes", "exports", "sources"):
         (project_path / subdir).mkdir(exist_ok=True)
     return project_path
+
+
+def _select_workflow(request: Any) -> CoordinatorDecision:
+    config = getattr(request, "agent_config", None) or {}
+    workflow_id = "paper_to_ppt"
+    if isinstance(config, dict):
+        configured = config.get("workflow")
+        if configured == "paper_ppt_mvp":
+            workflow_id = "paper_to_ppt"
+        elif configured:
+            workflow_id = str(configured)
+    intent = str(getattr(request, "instruction", None) or "paper to ppt")
+    return AcademicCoordinator().select_workflow(intent, workflow_id=workflow_id)
+
+
+def _tool_names(provider: LocalToolProvider, role: AgentRole) -> tuple[str, ...]:
+    return tuple(tool.name for tool in provider.tools_for_role(role))
+
+
+def _write_handoff(
+    project_dir: Path,
+    decision: CoordinatorDecision,
+    *,
+    completed_steps: tuple[str, ...],
+    artifact_paths: tuple[str, ...],
+    next_step: str,
+) -> Path:
+    return HandoffWriter(project_dir).write(
+        HandoffSnapshot(
+            workflow_id=decision.workflow.workflow_id,
+            workflow_name=decision.workflow.display_name,
+            agent_team=decision.agent_team,
+            completed_steps=completed_steps,
+            artifact_paths=artifact_paths,
+            next_step=next_step,
+        )
+    )
 
 
 def _build_external_runner(request: Any, store: PaperPPTArtifactStore) -> ExternalApiRoleRunner:

@@ -73,3 +73,28 @@ async def test_mvp_orchestrator_exports_pptx_with_fake_runner(tmp_path: Path) ->
     assert events[-1].status == "complete"
     assert events[-1].data["output_path"] == str(output_path)
     assert output_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_mvp_orchestrator_records_runtime_memory_and_handoff(tmp_path: Path) -> None:
+    events = [
+        event
+        async for event in run_paper_ppt_agent_mvp(
+            DummyRequest(),
+            project_dir=tmp_path,
+            runner_factory=lambda store: FakeRoleRunner(store),
+            export=False,
+        )
+    ]
+
+    run_memory = tmp_path / "agent_artifacts" / "memory" / "run.json"
+    handoff = tmp_path / "agent_artifacts" / "HANDOFF.md"
+
+    assert run_memory.exists()
+    assert '"workflow_id": "paper_to_ppt"' in run_memory.read_text(encoding="utf-8")
+    assert handoff.exists()
+    assert "paper_to_ppt" in handoff.read_text(encoding="utf-8")
+    assert any(
+        event.data and event.data.get("workflow_id") == "paper_to_ppt"
+        for event in events
+    )
