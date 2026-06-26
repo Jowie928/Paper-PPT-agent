@@ -7,9 +7,14 @@ from typing import Any
 
 
 class AgentRole(StrEnum):
+    COORDINATOR = "coordinator"
     RESEARCHER = "researcher"
     STORYBOARDER = "storyboarder"
     SLIDE_BUILDER = "slide_builder"
+    WRITER = "writer"
+    RETRIEVAL = "retrieval"
+    ANSWERER = "answerer"
+    DATA_ANALYST = "data_analyst"
     REVIEWER = "reviewer"
     REVISER = "reviser"
     EXPORTER = "exporter"
