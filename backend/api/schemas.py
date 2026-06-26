@@ -41,7 +41,13 @@ class AgentGenerationConfig(BaseModel):
     """Configuration for the independent Claude Code / Codex generation path."""
 
     runtime: Literal["claude_code", "codex", "external_api"] = "claude_code"
-    workflow: Literal["legacy_agent", "paper_ppt_mvp"] = "legacy_agent"
+    workflow: Literal[
+        "legacy_agent",
+        "paper_ppt_mvp",
+        "paper_summary",
+        "literature_review",
+        "paper_qa",
+    ] = "legacy_agent"
     model: str | None = None
     reasoning_effort: Literal["low", "medium", "high", "xhigh"] | None = None
     max_turns: int | None = Field(default=None, ge=1)

@@ -160,10 +160,23 @@ async def run_pipeline(
     """
     if getattr(request, "generation_backend", "provider") == "agent":
         agent_config = getattr(request, "agent_config", None) or {}
-        if agent_config.get("workflow") == "paper_ppt_mvp":
+        workflow = agent_config.get("workflow")
+        if workflow == "paper_ppt_mvp":
             from backend.workflows.paper_ppt.orchestrator import run_paper_ppt_agent_mvp
 
             async for event in run_paper_ppt_agent_mvp(request):
+                yield ProgressEvent(
+                    event.stage,
+                    event.status,
+                    event.message,
+                    event.progress,
+                    event.data,
+                )
+            return
+        if workflow in {"paper_summary", "literature_review", "paper_qa"}:
+            from backend.academic.runner import run_academic_workflow
+
+            async for event in run_academic_workflow(request):
                 yield ProgressEvent(
                     event.stage,
                     event.status,

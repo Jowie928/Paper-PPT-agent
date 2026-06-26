@@ -1,0 +1,78 @@
+# Agent Reference Mapping
+
+This project uses Hermes and Claude Code as architecture references, not as copied source code.
+The goal is an interview-ready academic multi-agent system that stays small enough to explain and modify.
+
+## Current Baseline
+
+The current baseline is an academic multi-agent runtime with one production-shaped PPT workflow and several thin text workflows.
+The text workflows are intentionally small, but they use the same coordinator, agent registry, workflow registry, memory store, tool boundary, prompt builder, and handoff writer.
+
+Runnable workflows:
+
+- `paper_to_ppt`: creates a PPTX through the Paper-PPT role flow.
+- `paper_summary`: creates a Markdown paper summary.
+- `literature_review`: creates a Markdown related-work synthesis.
+- `paper_qa`: creates a Markdown paper-grounded answer.
+
+## Reference Mapping
+
+| Module | Main Reference | Current Implementation | Boundary Kept | Next Optimization |
+| --- | --- | --- | --- | --- |
+| Agent registry | Hermes | `backend.agent_runtime.agents.AgentRegistry` and academic agent definitions | Agents are reusable role definitions, not hardcoded functions inside one workflow | Add richer agent metadata, delegation hints, and role-specific constraints |
+| Workflow registry | Hermes | `backend.agent_runtime.workflow.WorkflowRegistry` and academic workflow definitions | Workflows are controlled execution paths selected by coordinator | Add planner/router scoring without allowing arbitrary graph invention |
+| Coordinator | Hermes | `backend.academic.coordinator.AcademicCoordinator` | Central workflow selection is separate from workflow execution | Upgrade from keyword matching to explicit intent planning |
+| Role execution harness | Claude Code | Paper-PPT runner and academic text runner call role-specific tasks through structured contracts | Model output is validated and artifacts are written by backend code | Add retry, JSON repair, and structured failure recovery |
+| Tool provider | Claude Code | `backend.agent_runtime.tool_provider.LocalToolProvider` | Tools are discovered by role, not imported directly by agents | Add tool schema, tool result objects, MCP provider adapter, and permission checks |
+| Permission boundary | Claude Code | `backend.agent_runtime.permissions` and role-scoped tool names | Permission decisions remain outside prompts | Add per-tool allow/deny policies and user confirmation points |
+| Memory | Claude Code | `backend.agent_runtime.memory.FileMemoryStore` with `run`, `project`, and `user` scopes | Memory is a runtime service, not hidden global state | Add summaries, retrieval, relevance scoring, and compaction |
+| Prompt layering | Claude Code | `backend.agent_runtime.prompts.build_prompt` with ordered sections | Prompts are assembled from named layers | Add stable system/developer/task/memory/tool/context layers |
+| Handoff | Lightweight local design | `backend.agent_runtime.handoff.HandoffWriter` | Handoff is a small Markdown snapshot, not a heavy project manager | Keep it lightweight; add only current workflow, artifacts, and next step |
+| Trace/events | Hermes and Claude Code | Progress events from orchestrators | Runtime emits observable status without exposing internal implementation | Add role-level event timeline and artifact links |
+
+## Optimization Gate
+
+Module optimization should start after these two conditions are true:
+
+1. The reference mapping is explicit.
+2. More than one academic workflow can run through the same runtime boundary.
+
+Both are now true. Future module work should optimize one boundary at a time and keep the public workflow path runnable after every change.
+
+## Recommended Module Order
+
+1. Memory
+   - Add run/project/user behavior tests.
+   - Add summary and retrieval APIs before changing storage backend.
+   - Keep JSON files until the retrieval contract is stable.
+
+2. Tools and permissions
+   - Define tool schemas and result objects.
+   - Add role-level permissions.
+   - Add MCP provider only after local tools have the same interface.
+
+3. Prompt and harness
+   - Split prompt layers into stable categories.
+   - Add JSON retry and repair for role outputs.
+   - Add structured failure messages for interview/debug visibility.
+
+4. Coordinator and planner
+   - Replace simple keyword selection with planner scoring.
+   - Keep workflow registry as the allowed action space.
+   - Do not let the planner invent unregistered workflows in the first version.
+
+5. Trace and evaluation
+   - Persist role start/complete/error events.
+   - Add artifact links to trace records.
+   - Add smoke/eval scripts for each workflow.
+
+## Boundary Rule
+
+Heavy modules are acceptable only when they protect a real boundary:
+
+- Memory can become heavier when it improves context reuse or handoff quality.
+- Tools can become heavier when permissions and MCP need a stable contract.
+- Prompts can become heavier when layered injection prevents prompt drift.
+- Coordinator can become heavier when multiple workflows require explainable routing.
+
+Do not add heavy abstractions only because a reference project has them.

@@ -189,7 +189,12 @@ def _requires_model_config(generation_backend: str, agent_config: Any | None) ->
         return True
     runtime = getattr(agent_config, "runtime", None)
     workflow = getattr(agent_config, "workflow", None)
-    return runtime == "external_api" and workflow == "paper_ppt_mvp"
+    return runtime == "external_api" and workflow in {
+        "paper_ppt_mvp",
+        "paper_summary",
+        "literature_review",
+        "paper_qa",
+    }
 
 
 @router.post("/generate", response_model=GenerateResponse)
