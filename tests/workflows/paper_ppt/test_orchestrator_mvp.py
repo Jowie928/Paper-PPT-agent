@@ -53,3 +53,23 @@ async def test_mvp_orchestrator_uses_supported_progress_stages(tmp_path: Path) -
 
     assert {event.stage for event in events} <= {"agent", "export"}
     assert any(event.data and event.data.get("phase") == "research" for event in events)
+
+
+@pytest.mark.asyncio
+async def test_mvp_orchestrator_exports_pptx_with_fake_runner(tmp_path: Path) -> None:
+    events = [
+        event
+        async for event in run_paper_ppt_agent_mvp(
+            DummyRequest(num_pages=1),
+            project_dir=tmp_path,
+            runner_factory=lambda store: FakeRoleRunner(store),
+            export=True,
+        )
+    ]
+
+    output_path = tmp_path / "exports" / "presentation_agent_mvp.pptx"
+
+    assert events[-1].stage == "export"
+    assert events[-1].status == "complete"
+    assert events[-1].data["output_path"] == str(output_path)
+    assert output_path.exists()

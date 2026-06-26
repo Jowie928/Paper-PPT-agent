@@ -17,6 +17,31 @@ Build a small runnable Paper-PPT agent system from clean `origin/main`, using He
 - Backend validates model output and writes artifacts; models do not write files directly.
 - Handoff remains this single Markdown file.
 
+## Smoke Commands
+
+Fake end-to-end export:
+
+```powershell
+python scripts/run_paper_ppt_agent_smoke.py --fake --num-pages 1
+```
+
+External API smoke uses environment variables:
+
+```powershell
+$env:PAPER_PPT_AGENT_API_KEY = "<key>"
+$env:PAPER_PPT_AGENT_MODEL = "<model>"
+$env:PAPER_PPT_AGENT_BASE_URL = "<optional-openai-compatible-base-url>"
+python scripts/run_paper_ppt_agent_smoke.py --source path\to\paper.pdf --source-type pdf --num-pages 1
+```
+
+If `--source` is omitted, the smoke flow skips paper parsing and exercises the role workflow only.
+
+## Latest Verification
+
+- `python -m pytest tests/agent_runtime tests/workflows/paper_ppt tests/api/test_agent_mvp_dispatch.py -q --basetemp=.pytest_tmp`
+- Result: 35 passed.
+- Fake smoke export produced `workspaces/paper-ppt-agent-smoke/exports/presentation_agent_mvp.pptx`.
+
 ## Fixed Role Flow
 
 Researcher -> Storyboarder -> SlideBuilder -> Reviewer -> Exporter
