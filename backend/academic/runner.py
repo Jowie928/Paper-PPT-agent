@@ -10,7 +10,8 @@ from uuid import uuid4
 from backend.academic.coordinator import AcademicCoordinator, CoordinatorDecision
 from backend.agent_runtime.handoff import HandoffSnapshot, HandoffWriter
 from backend.agent_runtime.llm import ProviderRoleModelClient
-from backend.agent_runtime.memory import FileMemoryStore
+from backend.agent_runtime.memory import FileMemoryStore, MemoryQuery, SQLiteMemoryService
+from backend.agent_runtime.memory_context import MemoryContextBuilder
 from backend.agent_runtime.prompts import PromptSection, build_prompt
 from backend.agent_runtime.task import AgentResult, AgentRole, AgentTask
 from backend.agent_runtime.tool_provider import LocalToolProvider
@@ -89,6 +90,7 @@ async def run_academic_workflow(
         raise ValueError(f"Academic text runner does not support workflow: {decision.workflow.workflow_id}")
 
     memory = FileMemoryStore(project_path)
+    typed_memory = SQLiteMemoryService(project_path)
     tool_provider = LocalToolProvider()
     role_runner = runner or _build_external_runner(request)
     memory.write(
@@ -150,6 +152,12 @@ async def run_academic_workflow(
                 agent_display_name=agent.display_name,
                 source_context=source_context,
                 previous_outputs=previous_outputs,
+                memory_context=_memory_context(
+                    typed_memory,
+                    request,
+                    workflow_id=decision.workflow.workflow_id,
+                    agent_id=agent.agent_id,
+                ),
             ),
             [relative_output],
             metadata={
@@ -194,6 +202,22 @@ async def run_academic_workflow(
         )
 
     final_output = _final_output_path(decision.workflow.workflow_id)
+    typed_memory.add(
+        kind="artifact",
+        text=(
+            f"Completed {decision.workflow.workflow_id} workflow and wrote "
+            f"{final_output}."
+        ),
+        scope="project",
+        metadata={
+            "workflow_id": decision.workflow.workflow_id,
+            "output_path": final_output,
+            "agent_team": list(decision.agent_team),
+        },
+        run_id=run_id,
+        workflow_id=decision.workflow.workflow_id,
+        source_ref=final_output,
+    )
     memory.merge(
         "run",
         {
@@ -301,6 +325,7 @@ def _role_prompt(
     agent_display_name: str,
     source_context: dict[str, str],
     previous_outputs: list[tuple[str, str]],
+    memory_context: str = "",
 ) -> str:
     return build_prompt(
         [
@@ -315,6 +340,7 @@ def _role_prompt(
                 20,
             ),
             PromptSection("source", _source_block(source_context), 30),
+            PromptSection("memory_context", memory_context, 35),
             PromptSection("previous_agent_outputs", _previous_block(previous_outputs), 40),
             PromptSection("user_request", str(getattr(request, "instruction", "") or ""), 50),
             PromptSection("task", _step_instruction(decision.workflow.workflow_id, step_id), 60),
@@ -325,6 +351,32 @@ def _role_prompt(
             ),
         ]
     )
+
+
+def _memory_context(
+    memory: SQLiteMemoryService,
+    request: Any,
+    *,
+    workflow_id: str,
+    agent_id: str,
+) -> str:
+    hits = memory.search(
+        MemoryQuery(
+            text=str(getattr(request, "instruction", "") or ""),
+            workflow_id=workflow_id,
+            agent_id=agent_id,
+            limit=8,
+        )
+    )
+    if not hits:
+        hits = memory.search(
+            MemoryQuery(
+                text=str(getattr(request, "instruction", "") or ""),
+                workflow_id=workflow_id,
+                limit=8,
+            )
+        )
+    return MemoryContextBuilder(max_chars=1200).build(hits)
 
 
 def _step_instruction(workflow_id: str, step_id: str) -> str:

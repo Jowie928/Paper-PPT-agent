@@ -26,7 +26,10 @@ Build a small runnable academic multi-agent system from clean `origin/main`, usi
 
 - Agent registry: `backend/agent_runtime/agents.py`
 - Workflow registry: `backend/agent_runtime/workflow.py`
-- Memory store: `backend/agent_runtime/memory.py`
+- Memory stores:
+  - `backend.agent_runtime.memory.FileMemoryStore` for run/project/user JSON snapshots.
+  - `backend.agent_runtime.memory.SQLiteMemoryService` for typed searchable runtime memory.
+  - `backend.agent_runtime.memory_context.MemoryContextBuilder` for bounded prompt injection.
 - Tool provider: `backend/agent_runtime/tool_provider.py`
 - Permission boundary: `backend/agent_runtime/permissions.py`
 - Prompt builder: `backend/agent_runtime/prompts.py`
@@ -41,6 +44,26 @@ Build a small runnable academic multi-agent system from clean `origin/main`, usi
 - `paper_summary`: role flow `Researcher -> Writing Agent -> Reviewer`
 - `literature_review`: role flow `Retrieval Agent -> Researcher -> Writing Agent -> Reviewer`
 - `paper_qa`: role flow `Retrieval Agent -> Researcher -> Writing Agent -> Reviewer`
+
+## Memory Module V1
+
+- Reference shape:
+  - mem0: lifecycle API (`add`, `search`, `get`, `get_all`, `update`, `delete`, `history`) and metadata filters.
+  - Akashic: typed memory semantics (`profile`, `preference`, `procedure`, `event`, plus project-specific `artifact`, `failure`, `review`).
+  - Claude Code: runtime service boundary and bounded prompt-layer injection.
+- Storage:
+  - JSON snapshots remain in `agent_artifacts/memory/<scope>.json`.
+  - Typed memory lives in `agent_artifacts/memory/memory.db`.
+- Runtime use:
+  - Academic text workflows inject bounded memory context when relevant memories exist.
+  - Academic text workflows write `artifact` memory after successful output.
+  - Paper-PPT writes a minimal `artifact` memory after PPTX export.
+- Deferred intentionally:
+  - embeddings
+  - vector DB
+  - LLM memory extraction
+  - reranking
+  - dashboard/telemetry
 
 ## Smoke Commands
 
@@ -68,32 +91,35 @@ python -m pytest tests/agent_runtime tests/academic tests/workflows/paper_ppt te
 ## Latest Verification
 
 - `python -m pytest tests/agent_runtime tests/academic tests/workflows/paper_ppt tests/api/test_agent_mvp_dispatch.py -q --basetemp=.pytest_tmp`
-- Result: `55 passed`.
+- Result: `61 passed`.
 - Paper-PPT fake smoke:
-  - Command: `python scripts/run_paper_ppt_agent_smoke.py --fake --num-pages 1 --project-dir .pytest_tmp\paper-ppt-agent-smoke`
-  - Result: exported `.pytest_tmp\paper-ppt-agent-smoke\exports\presentation_agent_mvp.pptx`
+  - Command: `python scripts/run_paper_ppt_agent_smoke.py --fake --num-pages 1 --project-dir .pytest_tmp\paper-ppt-memory-smoke`
+  - Result: exported `.pytest_tmp\paper-ppt-memory-smoke\exports\presentation_agent_mvp.pptx`
+  - Memory DB: `.pytest_tmp\paper-ppt-memory-smoke\agent_artifacts\memory\memory.db`
 - Academic summary fake smoke:
   - Workflow: `paper_summary`
-  - Result: exported `.pytest_tmp\academic-summary-smoke\agent_artifacts\outputs\paper_summary.md`
-- Note: smoke commands required elevated execution in this Windows sandbox because direct writes to temporary workspace directories returned ACL permission errors.
+  - Result: exported `.pytest_tmp\academic-memory-smoke\agent_artifacts\outputs\paper_summary.md`
+  - Memory DB: `.pytest_tmp\academic-memory-smoke\agent_artifacts\memory\memory.db`
+- Note: smoke commands and smoke output checks required elevated execution in this Windows sandbox because direct writes/reads under `.pytest_tmp` returned ACL permission errors.
 
 ## Reference Mapping
 
 See `docs/AGENT_REFERENCE_MAPPING.md`.
 
-## Module Optimization Start Point
+## Module Optimization Status
 
-The project is ready to begin module-by-module optimization after this baseline:
+The project is ready for module-by-module optimization because:
 
 1. Reference mapping is explicit.
 2. More than one academic workflow runs through the same runtime boundary.
+3. Memory V1 now has typed storage, deterministic retrieval, history, and bounded prompt injection.
 
-Recommended first module: memory.
+Recommended next module: tools and permissions.
 
 ## Next Step
 
-Start the memory module optimization pass:
+Start the tools and permissions pass:
 
-- Define expected run/project/user memory behavior.
-- Add summary and retrieval APIs on top of the current JSON file store.
-- Keep storage simple until the contract is stable.
+- Define tool schema/result objects.
+- Keep role-scoped permission checks outside prompts.
+- Add MCP adapter only after local tools use the same interface.

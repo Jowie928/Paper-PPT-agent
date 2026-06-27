@@ -25,7 +25,7 @@ Runnable workflows:
 | Role execution harness | Claude Code | Paper-PPT runner and academic text runner call role-specific tasks through structured contracts | Model output is validated and artifacts are written by backend code | Add retry, JSON repair, and structured failure recovery |
 | Tool provider | Claude Code | `backend.agent_runtime.tool_provider.LocalToolProvider` | Tools are discovered by role, not imported directly by agents | Add tool schema, tool result objects, MCP provider adapter, and permission checks |
 | Permission boundary | Claude Code | `backend.agent_runtime.permissions` and role-scoped tool names | Permission decisions remain outside prompts | Add per-tool allow/deny policies and user confirmation points |
-| Memory | Claude Code | `backend.agent_runtime.memory.FileMemoryStore` with `run`, `project`, and `user` scopes | Memory is a runtime service, not hidden global state | Add summaries, retrieval, relevance scoring, and compaction |
+| Memory | mem0 + Akashic + Claude Code | `backend.agent_runtime.memory.FileMemoryStore`, `SQLiteMemoryService`, and `MemoryContextBuilder` | Runtime memory is typed/searchable and separate from paper/domain working memory | Add embeddings/LLM extraction only after deterministic V1 is stable |
 | Prompt layering | Claude Code | `backend.agent_runtime.prompts.build_prompt` with ordered sections | Prompts are assembled from named layers | Add stable system/developer/task/memory/tool/context layers |
 | Handoff | Lightweight local design | `backend.agent_runtime.handoff.HandoffWriter` | Handoff is a small Markdown snapshot, not a heavy project manager | Keep it lightweight; add only current workflow, artifacts, and next step |
 | Trace/events | Hermes and Claude Code | Progress events from orchestrators | Runtime emits observable status without exposing internal implementation | Add role-level event timeline and artifact links |
@@ -42,9 +42,9 @@ Both are now true. Future module work should optimize one boundary at a time and
 ## Recommended Module Order
 
 1. Memory
-   - Add run/project/user behavior tests.
-   - Add summary and retrieval APIs before changing storage backend.
-   - Keep JSON files until the retrieval contract is stable.
+   - Current V1 keeps JSON run/project/user snapshots and adds typed SQLite item memory.
+   - Search is deterministic and metadata-filtered; prompt injection is bounded by `MemoryContextBuilder`.
+   - Add embeddings, LLM extraction, and dedupe only after real workflow records expose the need.
 
 2. Tools and permissions
    - Define tool schemas and result objects.

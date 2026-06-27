@@ -2,7 +2,13 @@ from backend.agent_runtime.agents import AgentDefinition, AgentRegistry
 from backend.agent_runtime.events import AgentEvent
 from backend.agent_runtime.handoff import HandoffSnapshot, HandoffWriter
 from backend.agent_runtime.llm import JsonResponseError, ProviderRoleModelClient, extract_json_object
-from backend.agent_runtime.memory import FileMemoryStore
+from backend.agent_runtime.memory import (
+    FileMemoryStore,
+    MemoryHit,
+    MemoryItem,
+    MemoryQuery,
+    SQLiteMemoryService,
+)
 from backend.agent_runtime.prompts import PromptSection, build_prompt
 from backend.agent_runtime.task import AgentResult, AgentRole, AgentRunContext, AgentTask
 from backend.agent_runtime.tool_provider import LocalToolProvider, RuntimeTool
@@ -21,9 +27,13 @@ __all__ = [
     "HandoffWriter",
     "JsonResponseError",
     "LocalToolProvider",
+    "MemoryHit",
+    "MemoryItem",
+    "MemoryQuery",
     "PromptSection",
     "ProviderRoleModelClient",
     "RuntimeTool",
+    "SQLiteMemoryService",
     "WorkflowDefinition",
     "WorkflowRegistry",
     "WorkflowStep",

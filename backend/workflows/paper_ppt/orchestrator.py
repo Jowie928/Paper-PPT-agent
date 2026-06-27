@@ -8,7 +8,7 @@ from typing import Any, Protocol
 from backend.academic.coordinator import AcademicCoordinator, CoordinatorDecision
 from backend.agent_runtime.handoff import HandoffSnapshot, HandoffWriter
 from backend.agent_runtime.llm import ProviderRoleModelClient
-from backend.agent_runtime.memory import FileMemoryStore
+from backend.agent_runtime.memory import FileMemoryStore, SQLiteMemoryService
 from backend.agent_runtime.prompts import PromptSection, build_prompt
 from backend.agent_runtime.task import AgentRole, AgentTask
 from backend.agent_runtime.tool_provider import LocalToolProvider
@@ -53,6 +53,7 @@ async def run_paper_ppt_agent_mvp(
     store.initialize(total_slides=total_slides)
     coordinator_decision = _select_workflow(request)
     memory = FileMemoryStore(project_path)
+    typed_memory = SQLiteMemoryService(project_path)
     tool_provider = LocalToolProvider()
     memory.write(
         "run",
@@ -301,6 +302,22 @@ async def run_paper_ppt_agent_mvp(
         "Paper-PPT agent deck generated.",
         1.0,
         data={"output_path": str(output_path), "project_dir": str(project_path)},
+    )
+    typed_memory.add(
+        kind="artifact",
+        text=(
+            "Completed paper_to_ppt workflow and wrote "
+            f"{output_path}."
+        ),
+        scope="project",
+        metadata={
+            "workflow_id": coordinator_decision.workflow.workflow_id,
+            "output_path": str(output_path),
+            "agent_team": list(coordinator_decision.agent_team),
+        },
+        run_id=run_id,
+        workflow_id=coordinator_decision.workflow.workflow_id,
+        source_ref=str(output_path),
     )
     memory.merge(
         "run",

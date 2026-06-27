@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from backend.agent_runtime.memory import MemoryQuery, SQLiteMemoryService
 from backend.workflows.paper_ppt.orchestrator import run_paper_ppt_agent_mvp
 from backend.workflows.paper_ppt.runner import FakeRoleRunner
 
@@ -73,6 +74,15 @@ async def test_mvp_orchestrator_exports_pptx_with_fake_runner(tmp_path: Path) ->
     assert events[-1].status == "complete"
     assert events[-1].data["output_path"] == str(output_path)
     assert output_path.exists()
+
+    service = SQLiteMemoryService(tmp_path)
+    hits = service.search(
+        MemoryQuery(
+            text="paper to ppt workflow completed",
+            workflow_id="paper_to_ppt",
+        )
+    )
+    assert any(hit.item.kind == "artifact" for hit in hits)
 
 
 @pytest.mark.asyncio
