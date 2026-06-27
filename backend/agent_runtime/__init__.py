@@ -9,9 +9,16 @@ from backend.agent_runtime.memory import (
     MemoryQuery,
     SQLiteMemoryService,
 )
+from backend.agent_runtime.permissions import PermissionCheck, PermissionPolicy
 from backend.agent_runtime.prompts import PromptSection, build_prompt
 from backend.agent_runtime.task import AgentResult, AgentRole, AgentRunContext, AgentTask
-from backend.agent_runtime.tool_provider import LocalToolProvider, RuntimeTool
+from backend.agent_runtime.tool_provider import LocalToolProvider, MCPToolProvider, RuntimeTool, ToolProvider
+from backend.agent_runtime.tools import (
+    ToolDefinition,
+    ToolRegistry,
+    ToolResult,
+    build_default_tool_registry,
+)
 from backend.agent_runtime.workflow import WorkflowDefinition, WorkflowRegistry, WorkflowStep
 
 __all__ = [
@@ -30,13 +37,21 @@ __all__ = [
     "MemoryHit",
     "MemoryItem",
     "MemoryQuery",
+    "MCPToolProvider",
+    "PermissionCheck",
+    "PermissionPolicy",
     "PromptSection",
     "ProviderRoleModelClient",
     "RuntimeTool",
     "SQLiteMemoryService",
+    "ToolDefinition",
+    "ToolProvider",
+    "ToolRegistry",
+    "ToolResult",
     "WorkflowDefinition",
     "WorkflowRegistry",
     "WorkflowStep",
     "build_prompt",
+    "build_default_tool_registry",
     "extract_json_object",
 ]

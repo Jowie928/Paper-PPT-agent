@@ -23,8 +23,8 @@ Runnable workflows:
 | Workflow registry | Hermes | `backend.agent_runtime.workflow.WorkflowRegistry` and academic workflow definitions | Workflows are controlled execution paths selected by coordinator | Add planner/router scoring without allowing arbitrary graph invention |
 | Coordinator | Hermes | `backend.academic.coordinator.AcademicCoordinator` | Central workflow selection is separate from workflow execution | Upgrade from keyword matching to explicit intent planning |
 | Role execution harness | Claude Code | Paper-PPT runner and academic text runner call role-specific tasks through structured contracts | Model output is validated and artifacts are written by backend code | Add retry, JSON repair, and structured failure recovery |
-| Tool provider | Claude Code | `backend.agent_runtime.tool_provider.LocalToolProvider` | Tools are discovered by role, not imported directly by agents | Add tool schema, tool result objects, MCP provider adapter, and permission checks |
-| Permission boundary | Claude Code | `backend.agent_runtime.permissions` and role-scoped tool names | Permission decisions remain outside prompts | Add per-tool allow/deny policies and user confirmation points |
+| Tool provider | Hermes + Claude Code | `ToolRegistry`, `ToolDefinition`, `ToolResult`, `LocalToolProvider`, and `MCPToolProvider` placeholder | Tools are discovered by role/provider, not imported directly by agents | Add real MCP adapter only after local tool execution is used by workflows |
+| Permission boundary | Claude Code | `PermissionPolicy` and explicit `PermissionCheck` decisions | Permission decisions remain outside prompts | Add user confirmation points only for tools with real external side effects |
 | Memory | mem0 + Akashic + Claude Code | `backend.agent_runtime.memory.FileMemoryStore`, `SQLiteMemoryService`, and `MemoryContextBuilder` | Runtime memory is typed/searchable and separate from paper/domain working memory | Add embeddings/LLM extraction only after deterministic V1 is stable |
 | Prompt layering | Claude Code | `backend.agent_runtime.prompts.build_prompt` with ordered sections | Prompts are assembled from named layers | Add stable system/developer/task/memory/tool/context layers |
 | Handoff | Lightweight local design | `backend.agent_runtime.handoff.HandoffWriter` | Handoff is a small Markdown snapshot, not a heavy project manager | Keep it lightweight; add only current workflow, artifacts, and next step |
@@ -47,9 +47,9 @@ Both are now true. Future module work should optimize one boundary at a time and
    - Add embeddings, LLM extraction, and dedupe only after real workflow records expose the need.
 
 2. Tools and permissions
-   - Define tool schemas and result objects.
-   - Add role-level permissions.
-   - Add MCP provider only after local tools have the same interface.
+   - Current V1 has typed tool schemas, structured `ToolResult`, registry dispatch, and role-scoped permission checks.
+   - `LocalToolProvider` exposes allowed tools and denies cross-role execution through `PermissionPolicy`.
+   - `MCPToolProvider` is a placeholder behind the same interface; real MCP remains a later adapter pass.
 
 3. Prompt and harness
    - Split prompt layers into stable categories.

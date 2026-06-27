@@ -65,6 +65,28 @@ Build a small runnable academic multi-agent system from clean `origin/main`, usi
   - reranking
   - dashboard/telemetry
 
+## Tools and Permissions V1
+
+- Reference shape:
+  - Hermes: registry, toolsets, availability boundary, centralized dispatch.
+  - Claude Code: typed tool input/output contracts, permission modes, MCP-shaped extension points.
+- Runtime types:
+  - `ToolDefinition`: name, description, input/output schemas, provider, toolset, side effect, artifact kinds.
+  - `ToolResult`: structured success/failure result with data, error, artifacts, and metadata.
+  - `ToolRegistry`: explicit local registration and dispatch with structured error wrapping.
+  - `PermissionPolicy`: role-scoped allow/deny checks outside prompts.
+  - `LocalToolProvider`: exposes only allowed local tool definitions and denies cross-role execution.
+  - `MCPToolProvider`: V1 placeholder behind the same provider interface; no real MCP connection yet.
+- Runtime use:
+  - Existing runners still ask for role-scoped tools through `LocalToolProvider.tools_for_role()`.
+  - New provider API also supports `available_tools()`, `get_tool()`, and `execute()`.
+- Deferred intentionally:
+  - real MCP server discovery
+  - OS sandboxing
+  - interactive approval prompts
+  - plugin/tool marketplace
+  - routing every Paper-PPT stage through tool execution
+
 ## Smoke Commands
 
 Fake Paper-PPT export:
@@ -91,16 +113,16 @@ python -m pytest tests/agent_runtime tests/academic tests/workflows/paper_ppt te
 ## Latest Verification
 
 - `python -m pytest tests/agent_runtime tests/academic tests/workflows/paper_ppt tests/api/test_agent_mvp_dispatch.py -q --basetemp=.pytest_tmp`
-- Result: `61 passed`.
+- Result: `69 passed`.
 - Paper-PPT fake smoke:
-  - Command: `python scripts/run_paper_ppt_agent_smoke.py --fake --num-pages 1 --project-dir .pytest_tmp\paper-ppt-memory-smoke`
-  - Result: exported `.pytest_tmp\paper-ppt-memory-smoke\exports\presentation_agent_mvp.pptx`
-  - Memory DB: `.pytest_tmp\paper-ppt-memory-smoke\agent_artifacts\memory\memory.db`
+  - Command: `python scripts/run_paper_ppt_agent_smoke.py --fake --num-pages 1 --project-dir .pytest_tmp\paper-ppt-tools-smoke`
+  - Result: exported `.pytest_tmp\paper-ppt-tools-smoke\exports\presentation_agent_mvp.pptx`
+  - Memory DB: `.pytest_tmp\paper-ppt-tools-smoke\agent_artifacts\memory\memory.db`
 - Academic summary fake smoke:
   - Workflow: `paper_summary`
   - Result: exported `.pytest_tmp\academic-memory-smoke\agent_artifacts\outputs\paper_summary.md`
   - Memory DB: `.pytest_tmp\academic-memory-smoke\agent_artifacts\memory\memory.db`
-- Note: smoke commands and smoke output checks required elevated execution in this Windows sandbox because direct writes/reads under `.pytest_tmp` returned ACL permission errors.
+- Note: smoke commands under `.pytest_tmp` required elevated execution in this Windows sandbox because direct writes returned ACL permission errors.
 
 ## Reference Mapping
 
@@ -114,12 +136,12 @@ The project is ready for module-by-module optimization because:
 2. More than one academic workflow runs through the same runtime boundary.
 3. Memory V1 now has typed storage, deterministic retrieval, history, and bounded prompt injection.
 
-Recommended next module: tools and permissions.
+Recommended next module: prompt and harness.
 
 ## Next Step
 
-Start the tools and permissions pass:
+Start the prompt and harness pass:
 
-- Define tool schema/result objects.
-- Keep role-scoped permission checks outside prompts.
-- Add MCP adapter only after local tools use the same interface.
+- Split prompt layers into stable system/developer/task/memory/tool/context sections.
+- Add JSON retry/repair for external role outputs.
+- Add structured role failure messages for interview/debug visibility.
