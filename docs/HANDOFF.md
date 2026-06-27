@@ -33,6 +33,7 @@ Build a small runnable academic multi-agent system from clean `origin/main`, usi
 - Tool provider: `backend/agent_runtime/tool_provider.py`
 - Permission boundary: `backend/agent_runtime/permissions.py`
 - Prompt builder: `backend/agent_runtime/prompts.py`
+- Role execution harness: `backend/agent_runtime/harness.py`
 - Handoff writer: `backend/agent_runtime/handoff.py`
 - Academic coordinator: `backend/academic/coordinator.py`
 - Academic text workflow runner: `backend/academic/runner.py`
@@ -87,6 +88,30 @@ Build a small runnable academic multi-agent system from clean `origin/main`, usi
   - plugin/tool marketplace
   - routing every Paper-PPT stage through tool execution
 
+## Prompt and Harness V1
+
+- Reference shape:
+  - Claude Code: prompt/harness separation, explicit output contracts, and structured boundary failures.
+  - Hermes: role execution remains a reusable boundary rather than logic hidden inside one workflow.
+- Runtime types:
+  - `PromptLayer`: stable V1 layers for `system`, `developer`, `memory`, `tools`, `context`, `previous_outputs`, `task`, and `output_contract`.
+  - `PromptBuilder`: deterministic Markdown-like prompt assembly with empty-section omission.
+  - `JsonRepairResult`: conservative JSON extraction metadata; no LLM rewrite and no invented fields.
+  - `RetryPolicy`: default two attempts, retrying only invalid JSON and missing required fields.
+  - `RoleRunFailure`: structured failure data with task id, role, stage, message, raw payload, and metadata.
+  - `run_role_json_completion`: shared external-role helper used by Paper-PPT and academic text runners.
+- Interview explanation:
+  - The prompt/harness layer separates prompt assembly from role execution.
+  - Prompts use stable named layers, while the harness owns JSON extraction, conservative repair, retry decisions, and structured failures.
+  - This keeps model behavior constrained without turning the MVP into a full agent framework.
+- Deferred intentionally:
+  - prompt DSL
+  - multi-model fallback
+  - tool-call loop
+  - streaming
+  - trace database
+  - telemetry dashboard
+
 ## Smoke Commands
 
 Fake Paper-PPT export:
@@ -113,16 +138,12 @@ python -m pytest tests/agent_runtime tests/academic tests/workflows/paper_ppt te
 ## Latest Verification
 
 - `python -m pytest tests/agent_runtime tests/academic tests/workflows/paper_ppt tests/api/test_agent_mvp_dispatch.py -q --basetemp=.pytest_tmp`
-- Result: `69 passed`.
+- Result: `83 passed`.
 - Paper-PPT fake smoke:
   - Command: `python scripts/run_paper_ppt_agent_smoke.py --fake --num-pages 1 --project-dir .pytest_tmp\paper-ppt-tools-smoke`
   - Result: exported `.pytest_tmp\paper-ppt-tools-smoke\exports\presentation_agent_mvp.pptx`
   - Memory DB: `.pytest_tmp\paper-ppt-tools-smoke\agent_artifacts\memory\memory.db`
-- Academic summary fake smoke:
-  - Workflow: `paper_summary`
-  - Result: exported `.pytest_tmp\academic-memory-smoke\agent_artifacts\outputs\paper_summary.md`
-  - Memory DB: `.pytest_tmp\academic-memory-smoke\agent_artifacts\memory\memory.db`
-- Note: smoke commands under `.pytest_tmp` required elevated execution in this Windows sandbox because direct writes returned ACL permission errors.
+- Note: the first smoke attempt under `.pytest_tmp` hit Windows ACL `PermissionError`; the elevated rerun completed successfully.
 
 ## Reference Mapping
 
@@ -135,13 +156,10 @@ The project is ready for module-by-module optimization because:
 1. Reference mapping is explicit.
 2. More than one academic workflow runs through the same runtime boundary.
 3. Memory V1 now has typed storage, deterministic retrieval, history, and bounded prompt injection.
+4. Prompt/Harness V1 now gives external API role calls stable prompt layers, JSON repair metadata, retry policy, and structured failures.
 
-Recommended next module: prompt and harness.
+Recommended next module: coordinator/planner or trace/evaluation, depending on whether the next interview story should emphasize routing intelligence or observability.
 
 ## Next Step
 
-Start the prompt and harness pass:
-
-- Split prompt layers into stable system/developer/task/memory/tool/context sections.
-- Add JSON retry/repair for external role outputs.
-- Add structured role failure messages for interview/debug visibility.
+Pick the next module optimization pass and keep it scoped to one boundary.

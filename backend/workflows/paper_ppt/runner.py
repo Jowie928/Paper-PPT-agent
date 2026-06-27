@@ -4,6 +4,12 @@ from collections.abc import Callable
 from copy import deepcopy
 from typing import Any, Protocol
 
+from backend.agent_runtime.harness import (
+    RetryPolicy,
+    RoleRunFailure,
+    role_failure_to_dict,
+    run_role_json_completion,
+)
 from backend.agent_runtime.task import AgentResult, AgentRole, AgentTask
 from backend.workflows.paper_ppt.artifacts import PaperPPTArtifactStore
 
@@ -28,35 +34,84 @@ class ExternalApiRoleRunner:
         *,
         client: RoleModelClient,
         model: str,
+        retry_policy: RetryPolicy | None = None,
     ) -> None:
         self.store = store
         self.client = client
         self.model = model
+        self.retry_policy = retry_policy or RetryPolicy()
 
     async def run(self, task: AgentTask) -> AgentResult:
-        try:
-            payload = await self.client.complete_json(
-                role=task.role,
-                prompt=task.prompt,
-                model=self.model,
-            )
-            _apply_role_payload(self.store, task, payload)
-            missing = _missing_outputs(task)
-            if missing:
-                return AgentResult(
+        if task.role not in _SUPPORTED_PAPER_ROLES:
+            return _failure_result(
+                task,
+                RoleRunFailure(
                     task.task_id,
                     task.role,
-                    False,
-                    error=f"Missing expected outputs: {', '.join(missing)}",
-                )
-            return AgentResult(task.task_id, task.role, True, data={"payload": payload})
-        except Exception as exc:  # noqa: BLE001 - role failures become structured results
-            return AgentResult(
-                task.task_id,
-                task.role,
-                False,
-                error=str(exc) or exc.__class__.__name__,
+                    "unsupported_role",
+                    f"Unsupported Paper-PPT role: {task.role.value}",
+                ),
             )
+
+        completion = await run_role_json_completion(
+            task_id=task.task_id,
+            role=task.role,
+            prompt=task.prompt,
+            model=self.model,
+            client=self.client,
+            retry_policy=self.retry_policy,
+            required_fields=_required_fields(task.role),
+        )
+        if not completion.ok:
+            return _failure_result(task, completion.failure)
+
+        payload = completion.payload or {}
+        try:
+            _apply_role_payload(self.store, task, payload)
+        except ValueError as exc:
+            return _failure_result(
+                task,
+                RoleRunFailure(
+                    task.task_id,
+                    task.role,
+                    "payload_validation",
+                    str(exc) or exc.__class__.__name__,
+                    raw_payload=payload,
+                    metadata={"attempts": completion.attempts},
+                ),
+            )
+        except Exception as exc:  # noqa: BLE001 - artifact writes become structured role failures
+            return _failure_result(
+                task,
+                RoleRunFailure(
+                    task.task_id,
+                    task.role,
+                    "artifact_write",
+                    str(exc) or exc.__class__.__name__,
+                    raw_payload=payload,
+                    metadata={"attempts": completion.attempts},
+                ),
+            )
+
+        missing = _missing_outputs(task)
+        if missing:
+            return _failure_result(
+                task,
+                RoleRunFailure(
+                    task.task_id,
+                    task.role,
+                    "missing_outputs",
+                    f"Missing expected outputs: {', '.join(missing)}",
+                    raw_payload=payload,
+                    metadata={"missing_outputs": missing, "attempts": completion.attempts},
+                ),
+            )
+        return AgentResult(
+            task.task_id,
+            task.role,
+            True,
+            data={"payload": payload, "attempts": completion.attempts},
+        )
 
 
 class FakeRoleRunner:
@@ -97,6 +152,43 @@ class FakeRoleRunner:
         if configured is not None:
             return deepcopy(configured)
         return _default_payload(task)
+
+
+_SUPPORTED_PAPER_ROLES = frozenset(
+    {
+        AgentRole.RESEARCHER,
+        AgentRole.STORYBOARDER,
+        AgentRole.SLIDE_BUILDER,
+        AgentRole.REVIEWER,
+    }
+)
+
+
+def _required_fields(role: AgentRole) -> tuple[str, ...]:
+    if role == AgentRole.RESEARCHER:
+        return ("findings",)
+    if role == AgentRole.STORYBOARDER:
+        return ("deck_plan", "slides")
+    if role == AgentRole.SLIDE_BUILDER:
+        return ("svg",)
+    return ()
+
+
+def _failure_result(task: AgentTask, failure: RoleRunFailure | None) -> AgentResult:
+    if failure is None:
+        failure = RoleRunFailure(
+            task.task_id,
+            task.role,
+            "json_completion",
+            "Role execution failed without structured failure details.",
+        )
+    return AgentResult(
+        task.task_id,
+        task.role,
+        False,
+        error=failure.message,
+        data={"failure": role_failure_to_dict(failure)},
+    )
 
 
 def _apply_role_payload(

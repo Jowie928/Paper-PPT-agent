@@ -22,11 +22,11 @@ Runnable workflows:
 | Agent registry | Hermes | `backend.agent_runtime.agents.AgentRegistry` and academic agent definitions | Agents are reusable role definitions, not hardcoded functions inside one workflow | Add richer agent metadata, delegation hints, and role-specific constraints |
 | Workflow registry | Hermes | `backend.agent_runtime.workflow.WorkflowRegistry` and academic workflow definitions | Workflows are controlled execution paths selected by coordinator | Add planner/router scoring without allowing arbitrary graph invention |
 | Coordinator | Hermes | `backend.academic.coordinator.AcademicCoordinator` | Central workflow selection is separate from workflow execution | Upgrade from keyword matching to explicit intent planning |
-| Role execution harness | Claude Code | Paper-PPT runner and academic text runner call role-specific tasks through structured contracts | Model output is validated and artifacts are written by backend code | Add retry, JSON repair, and structured failure recovery |
+| Role execution harness | Claude Code | `backend.agent_runtime.harness` plus Paper-PPT and academic external runners | Prompt assembly, JSON extraction, retry decisions, and artifact writes are separate boundaries | Add trace storage for structured failures after more workflows use external APIs |
 | Tool provider | Hermes + Claude Code | `ToolRegistry`, `ToolDefinition`, `ToolResult`, `LocalToolProvider`, and `MCPToolProvider` placeholder | Tools are discovered by role/provider, not imported directly by agents | Add real MCP adapter only after local tool execution is used by workflows |
 | Permission boundary | Claude Code | `PermissionPolicy` and explicit `PermissionCheck` decisions | Permission decisions remain outside prompts | Add user confirmation points only for tools with real external side effects |
 | Memory | mem0 + Akashic + Claude Code | `backend.agent_runtime.memory.FileMemoryStore`, `SQLiteMemoryService`, and `MemoryContextBuilder` | Runtime memory is typed/searchable and separate from paper/domain working memory | Add embeddings/LLM extraction only after deterministic V1 is stable |
-| Prompt layering | Claude Code | `backend.agent_runtime.prompts.build_prompt` with ordered sections | Prompts are assembled from named layers | Add stable system/developer/task/memory/tool/context layers |
+| Prompt layering | Claude Code | `PromptLayer`, `PromptBuilder`, and compatibility `build_prompt()` | Prompts are assembled from stable named layers without provider-specific formatting | Gradually rename older workflow sections to V1 layer names |
 | Handoff | Lightweight local design | `backend.agent_runtime.handoff.HandoffWriter` | Handoff is a small Markdown snapshot, not a heavy project manager | Keep it lightweight; add only current workflow, artifacts, and next step |
 | Trace/events | Hermes and Claude Code | Progress events from orchestrators | Runtime emits observable status without exposing internal implementation | Add role-level event timeline and artifact links |
 
@@ -52,9 +52,10 @@ Both are now true. Future module work should optimize one boundary at a time and
    - `MCPToolProvider` is a placeholder behind the same interface; real MCP remains a later adapter pass.
 
 3. Prompt and harness
-   - Split prompt layers into stable categories.
-   - Add JSON retry and repair for role outputs.
-   - Add structured failure messages for interview/debug visibility.
+   - Current V1 splits prompt layers into stable categories.
+   - JSON repair stays conservative: strip fences, extract the first object, and expose repair metadata.
+   - The role harness retries only invalid JSON and missing required fields, then returns structured failures.
+   - Add trace storage only after structured failures need cross-run analysis.
 
 4. Coordinator and planner
    - Replace simple keyword selection with planner scoring.
@@ -73,6 +74,7 @@ Heavy modules are acceptable only when they protect a real boundary:
 - Memory can become heavier when it improves context reuse or handoff quality.
 - Tools can become heavier when permissions and MCP need a stable contract.
 - Prompts can become heavier when layered injection prevents prompt drift.
+- Harness can become heavier when repeated external role failures require trace-backed recovery or model fallback.
 - Coordinator can become heavier when multiple workflows require explainable routing.
 
 Do not add heavy abstractions only because a reference project has them.

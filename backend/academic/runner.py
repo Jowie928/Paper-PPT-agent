@@ -9,6 +9,12 @@ from uuid import uuid4
 
 from backend.academic.coordinator import AcademicCoordinator, CoordinatorDecision
 from backend.agent_runtime.handoff import HandoffSnapshot, HandoffWriter
+from backend.agent_runtime.harness import (
+    RetryPolicy,
+    RoleRunFailure,
+    role_failure_to_dict,
+    run_role_json_completion,
+)
 from backend.agent_runtime.llm import ProviderRoleModelClient
 from backend.agent_runtime.memory import FileMemoryStore, MemoryQuery, SQLiteMemoryService
 from backend.agent_runtime.memory_context import MemoryContextBuilder
@@ -47,34 +53,67 @@ class FakeAcademicRoleRunner:
 
 
 class ExternalApiAcademicRoleRunner:
-    def __init__(self, *, client: ProviderRoleModelClient, model: str) -> None:
+    def __init__(
+        self,
+        *,
+        client: ProviderRoleModelClient,
+        model: str,
+        retry_policy: RetryPolicy | None = None,
+    ) -> None:
         self.client = client
         self.model = model
+        self.retry_policy = retry_policy or RetryPolicy()
 
     async def run(self, task: AgentTask) -> AgentResult:
-        try:
-            payload = await self.client.complete_json(
-                role=task.role,
-                prompt=task.prompt,
-                model=self.model,
-            )
-            markdown = payload.get("markdown")
-            if not isinstance(markdown, str) or not markdown.strip():
-                return AgentResult(
+        completion = await run_role_json_completion(
+            task_id=task.task_id,
+            role=task.role,
+            prompt=task.prompt,
+            model=self.model,
+            client=self.client,
+            retry_policy=self.retry_policy,
+            required_fields=("markdown",),
+        )
+        if not completion.ok:
+            return _failure_result(task, completion.failure)
+
+        payload = completion.payload or {}
+        markdown = payload.get("markdown")
+        if not isinstance(markdown, str) or not markdown.strip():
+            return _failure_result(
+                task,
+                RoleRunFailure(
                     task.task_id,
                     task.role,
-                    False,
-                    error="Academic role payload must include non-empty markdown.",
-                    data={"payload": payload},
-                )
-            return AgentResult(task.task_id, task.role, True, data={"markdown": markdown})
-        except Exception as exc:  # noqa: BLE001 - role failures become structured results
-            return AgentResult(
-                task.task_id,
-                task.role,
-                False,
-                error=str(exc) or exc.__class__.__name__,
+                    "payload_validation",
+                    "Academic role payload must include non-empty markdown.",
+                    raw_payload=payload,
+                    metadata={"attempts": completion.attempts},
+                ),
             )
+        return AgentResult(
+            task.task_id,
+            task.role,
+            True,
+            data={"markdown": markdown, "payload": payload, "attempts": completion.attempts},
+        )
+
+
+def _failure_result(task: AgentTask, failure: RoleRunFailure | None) -> AgentResult:
+    if failure is None:
+        failure = RoleRunFailure(
+            task.task_id,
+            task.role,
+            "json_completion",
+            "Academic role execution failed without structured failure details.",
+        )
+    return AgentResult(
+        task.task_id,
+        task.role,
+        False,
+        error=failure.message,
+        data={"failure": role_failure_to_dict(failure)},
+    )
 
 
 async def run_academic_workflow(

@@ -6,7 +6,23 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.academic.runner import FakeAcademicRoleRunner, run_academic_workflow
+from backend.academic.runner import (
+    ExternalApiAcademicRoleRunner,
+    FakeAcademicRoleRunner,
+    run_academic_workflow,
+)
+from backend.agent_runtime.harness import RetryPolicy
+from backend.agent_runtime.task import AgentRole, AgentTask
+
+
+class FakeAcademicClient:
+    def __init__(self, payloads):
+        self.payloads = list(payloads)
+        self.calls = []
+
+    async def complete_json(self, *, role, prompt, model, temperature=0.2, max_tokens=None):
+        self.calls.append({"role": role, "prompt": prompt, "model": model})
+        return self.payloads.pop(0)
 
 
 def _request(workflow_id: str, instruction: str) -> SimpleNamespace:
@@ -21,6 +37,49 @@ def _request(workflow_id: str, instruction: str) -> SimpleNamespace:
         api_key="",
         base_url=None,
     )
+
+
+def _task(tmp_path: Path) -> AgentTask:
+    return AgentTask(
+        "writing",
+        AgentRole.WRITER,
+        tmp_path,
+        "Write academic markdown.",
+        ["agent_artifacts/outputs/paper_summary.md"],
+    )
+
+
+@pytest.mark.asyncio
+async def test_external_academic_runner_retries_missing_markdown_once(tmp_path: Path) -> None:
+    client = FakeAcademicClient([{"summary": "wrong"}, {"markdown": "# OK"}])
+    runner = ExternalApiAcademicRoleRunner(client=client, model="gpt-test")
+
+    result = await runner.run(_task(tmp_path))
+
+    assert result.ok is True
+    assert result.data["markdown"] == "# OK"
+    assert result.data["attempts"] == 2
+    assert len(client.calls) == 2
+    assert "## output_correction" in client.calls[1]["prompt"]
+
+
+@pytest.mark.asyncio
+async def test_external_academic_runner_returns_structured_failure_for_missing_markdown(
+    tmp_path: Path,
+) -> None:
+    client = FakeAcademicClient([{"summary": "wrong"}])
+    runner = ExternalApiAcademicRoleRunner(
+        client=client,
+        model="gpt-test",
+        retry_policy=RetryPolicy(max_attempts=1),
+    )
+
+    result = await runner.run(_task(tmp_path))
+
+    assert result.ok is False
+    assert result.data["failure"]["stage"] == "payload_validation"
+    assert result.data["failure"]["raw_payload"] == {"summary": "wrong"}
+    assert result.data["failure"]["metadata"]["missing_fields"] == ["markdown"]
 
 
 @pytest.mark.asyncio
