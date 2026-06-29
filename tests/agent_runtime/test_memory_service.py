@@ -170,3 +170,27 @@ def test_memory_context_builder_groups_and_bounds_hits(tmp_path: Path) -> None:
     assert "procedure" in block
     assert "preference" in block
     assert len(block) <= 260
+
+
+def test_memory_context_builder_orders_kinds_and_includes_source_refs(tmp_path: Path) -> None:
+    service = SQLiteMemoryService(tmp_path)
+    service.add(
+        kind="artifact",
+        text="Completed paper summary workflow.",
+        scope="project",
+        workflow_id="paper_summary",
+        source_ref="agent_artifacts/outputs/paper_summary.md",
+    )
+    service.add(
+        kind="procedure",
+        text="Reviewer must verify citations against paper evidence.",
+        scope="agent",
+        agent_id="reviewer",
+        source_ref="agent_artifacts/reviews/paper_summary.md",
+    )
+
+    hits = service.search(MemoryQuery(text="paper summary citations evidence", limit=10))
+    block = MemoryContextBuilder(max_chars=600).build(hits)
+
+    assert block.index("### procedure") < block.index("### artifact")
+    assert "source: agent_artifacts/reviews/paper_summary.md" in block
