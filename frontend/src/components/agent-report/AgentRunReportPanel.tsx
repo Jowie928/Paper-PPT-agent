@@ -10,6 +10,9 @@ interface AgentRunReportPanelProps {
 
 export function AgentRunReportPanel({ report }: AgentRunReportPanelProps) {
   const failedChecks = report.eval.checks.filter((check) => check.passed === false);
+  const diagnosisItems = report.diagnosis.length
+    ? report.diagnosis
+    : failedChecks.map((check) => check.message ?? check.name ?? "Eval check failed.");
   const completedRoles = report.timeline.filter((event) => event.event_type === "role" && event.status === "complete");
   const roleEvents = report.timeline.filter((event) => event.event_type === "role");
   const availableArtifacts = report.artifacts.filter((artifact) => artifact.exists);
@@ -97,12 +100,9 @@ export function AgentRunReportPanel({ report }: AgentRunReportPanelProps) {
 
       <section className="agent-run-report-section">
         <h3>Diagnosis</h3>
-        {report.diagnosis.length > 0 || failedChecks.length > 0 ? (
+        {diagnosisItems.length > 0 ? (
           <ul className="agent-run-diagnosis">
-            {report.diagnosis.map((item) => <li key={item}>{item}</li>)}
-            {failedChecks.map((check, index) => (
-              <li key={`${check.name ?? "failed"}-${index}`}>{check.message ?? check.name}</li>
-            ))}
+            {diagnosisItems.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}
           </ul>
         ) : (
           <p className="agent-run-muted">No blocking issues detected.</p>
