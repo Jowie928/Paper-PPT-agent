@@ -1,5 +1,6 @@
 from backend.academic.agents import build_academic_agent_registry
 from backend.academic.coordinator import AcademicCoordinator
+from backend.academic.planner import PlannerInput
 from backend.academic.workflows.definitions import build_academic_workflow_registry
 
 
@@ -53,3 +54,25 @@ def test_coordinator_honors_explicit_workflow_id() -> None:
     )
 
     assert decision.workflow.workflow_id == "paper_summary"
+
+
+def test_coordinator_returns_structured_planner_decision() -> None:
+    coordinator = AcademicCoordinator()
+
+    decision = coordinator.plan(PlannerInput("总结这篇论文的方法和贡献", has_source=True))
+
+    assert decision.supported is True
+    assert decision.workflow_id == "paper_summary"
+    assert decision.agents[0].agent_id == "research"
+    assert decision.confidence > 0
+
+
+def test_coordinator_select_workflow_raises_for_unsupported_planner_decision() -> None:
+    coordinator = AcademicCoordinator()
+
+    try:
+        coordinator.select_workflow("please book a restaurant")
+    except KeyError as exc:
+        assert "No registered workflow matches the request." in str(exc)
+    else:
+        raise AssertionError("select_workflow should raise for unsupported planner decisions")
