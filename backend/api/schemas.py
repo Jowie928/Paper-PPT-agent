@@ -126,6 +126,20 @@ class GenerateResponse(BaseModel):
     status: str = "started"
 
 
+class AcademicAgentRunRequest(BaseModel):
+    workflow_id: str = "paper_summary"
+    instruction: str = Field(default="", max_length=12000)
+    runtime: Literal["external_api", "local_demo"] = "external_api"
+    session_id: str | None = None
+    model_settings: ModelConfig | None = Field(default=None, alias="model_config")
+
+
+class AcademicAgentRunResponse(BaseModel):
+    job_id: str
+    status: str = "queued"
+    project_dir: str | None = None
+
+
 class AgentFeedbackRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
 

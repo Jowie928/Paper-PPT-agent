@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from .endpoints import (
+    academic_agent_runs,
     agent_runs,
     download,
     font_update,
@@ -36,3 +37,4 @@ api_router.include_router(usage.router, tags=["usage"])
 api_router.include_router(versions.router, tags=["versions"])
 api_router.include_router(image_search.router, tags=["image-search"])
 api_router.include_router(agent_runs.router, tags=["agent-runs"])
+api_router.include_router(academic_agent_runs.router, tags=["academic-agent-runs"])
