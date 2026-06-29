@@ -149,6 +149,12 @@ Fake Paper-PPT export:
 python scripts/run_paper_ppt_agent_smoke.py --fake --num-pages 1
 ```
 
+Fake academic multi-agent demo:
+
+```powershell
+python scripts/run_academic_agent_demo.py --workflow paper_summary --project-dir .pytest_tmp\academic-demo
+```
+
 External Paper-PPT smoke:
 
 ```powershell
