@@ -1,4 +1,6 @@
 import type {
+  AcademicAgentRunRequest,
+  AcademicAgentRunResponse,
   AgentRunReport,
   CancelJobResponse,
   DeckCheckResult,
@@ -468,6 +470,16 @@ export async function generatePresentation(
   payload: GenerateRequestPayload,
 ): Promise<GenerateResponse> {
   return request<GenerateResponse>("/api/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function startAcademicAgentRun(
+  payload: AcademicAgentRunRequest,
+): Promise<AcademicAgentRunResponse> {
+  return request<AcademicAgentRunResponse>("/api/academic-agent-runs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

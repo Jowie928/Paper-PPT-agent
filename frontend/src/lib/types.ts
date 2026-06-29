@@ -113,7 +113,8 @@ export interface GenerationOptions {
 }
 
 export interface AgentGenerationConfig {
-  runtime: "claude_code" | "codex";
+  runtime: "claude_code" | "codex" | "external_api";
+  workflow?: "legacy_agent" | "paper_ppt_mvp" | "paper_summary" | "literature_review" | "paper_qa";
   model?: string;
   reasoning_effort?: "low" | "medium" | "high" | "xhigh";
   max_turns?: number;
@@ -554,6 +555,23 @@ export interface AgentRunReport {
 export interface GenerateResponse {
   job_id: string;
   status: string;
+}
+
+export type AcademicWorkflowId = "paper_summary" | "literature_review" | "paper_qa";
+export type AcademicAgentRuntime = "external_api" | "local_demo";
+
+export interface AcademicAgentRunRequest {
+  workflow_id: AcademicWorkflowId;
+  instruction: string;
+  runtime: AcademicAgentRuntime;
+  session_id?: string;
+  model_config?: GenerateRequestPayload["model_config"];
+}
+
+export interface AcademicAgentRunResponse {
+  job_id: string;
+  status: string;
+  project_dir?: string | null;
 }
 
 export interface JobStatus {

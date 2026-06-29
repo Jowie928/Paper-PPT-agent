@@ -9,6 +9,7 @@ import {
   Database,
   Download,
   Eye,
+  FileText,
   Image as ImageIcon,
   LoaderCircle,
   Link as LinkIcon,
@@ -49,6 +50,8 @@ import { useGeneration } from "../hooks/useGeneration";
 import { useLocale } from "../i18n";
 import { fetchTemplates } from "../lib/api";
 import type {
+  AcademicAgentRuntime,
+  AcademicWorkflowId,
   DeepSeekSettings,
   GenerationHistoryItem,
   GenerationAgentMessage,
@@ -186,6 +189,7 @@ export function GeneratePage() {
     uploadFile,
     clearUploadSession,
     startGeneration,
+    startAcademicAgentRun,
     cancelCurrentRun,
     sendAgentFeedback,
     connect,
@@ -211,6 +215,10 @@ export function GeneratePage() {
   const [agentRuntime, setAgentRuntime] = useState<"claude_code" | "codex">(
     initialSettings.agentRuntime ?? "claude_code",
   );
+  const [academicWorkflow, setAcademicWorkflow] = useState<AcademicWorkflowId>("paper_summary");
+  const [academicRuntime, setAcademicRuntime] = useState<AcademicAgentRuntime>("external_api");
+  const [academicInstruction, setAcademicInstruction] = useState("");
+  const [academicLaunchLoading, setAcademicLaunchLoading] = useState(false);
   const [showAgentModeConfirm, setShowAgentModeConfirm] = useState(false);
   const [showCodexRuntimeConfirm, setShowCodexRuntimeConfirm] = useState(false);
   const [density, setDensity] = useState(initialSettings.density ?? "normal");
@@ -625,8 +633,16 @@ export function GeneratePage() {
     (generationBackend === "provider" && (!provider || !model.trim() || !apiKey)) ||
     (languageMode === "custom" && !customLanguage.trim()) ||
     canCancelCurrentRun;
+  const academicExternalApiReady = Boolean(provider && model.trim() && apiKey);
+  const academicLaunchDisabled =
+    canCancelCurrentRun ||
+    academicLaunchLoading ||
+    (academicRuntime === "external_api" && !academicExternalApiReady);
   const activeAgentGeneration = Boolean(
-    jobId && selectedRunConfig?.provider?.startsWith("agent:") && job,
+    jobId &&
+      selectedRunConfig?.provider?.startsWith("agent:") &&
+      selectedRunConfig.provider !== "agent:academic" &&
+      job,
   );
   const requestGenerationBackend = (nextBackend: "provider" | "agent") => {
     if (nextBackend === "provider") {
@@ -647,6 +663,44 @@ export function GeneratePage() {
     }
     if (agentRuntime !== "codex") {
       setShowCodexRuntimeConfirm(true);
+    }
+  };
+  const launchAcademicAgent = async () => {
+    const normalizedModel = model.trim();
+    if (academicRuntime === "external_api") {
+      const profiles = readRoutingProfiles();
+      profiles[provider] = {
+        model: normalizedModel,
+        baseUrl,
+        apiKey,
+        deepseekSettings: provider === "deepseek" ? deepSeekSettings : undefined,
+        openaiSettings: provider === "openai" ? openAISettings : undefined,
+      };
+      writeRoutingProfiles(profiles);
+    }
+
+    setAcademicLaunchLoading(true);
+    try {
+      const nextJobId = await startAcademicAgentRun({
+        workflow_id: academicWorkflow,
+        instruction: academicInstruction.trim() || instruction.trim() || defaultAcademicInstruction(academicWorkflow),
+        runtime: academicRuntime,
+        session_id: uploadSession?.session_id,
+        model_config: academicRuntime === "external_api"
+          ? {
+              provider,
+              model: normalizedModel,
+              api_key: apiKey,
+              base_url: baseUrl || undefined,
+              deepseek_settings: provider === "deepseek" ? deepSeekSettings : undefined,
+              openai_settings: provider === "openai" ? openAISettings : undefined,
+            }
+          : undefined,
+      });
+      connect(nextJobId);
+      navigate(`/result?job=${nextJobId}`);
+    } finally {
+      setAcademicLaunchLoading(false);
     }
   };
 
@@ -834,6 +888,19 @@ export function GeneratePage() {
                 onCjkBodyFontChange={setCjkBodyFont}
                 researchConfig={researchConfig}
                 onResearchConfigChange={setResearchConfig}
+            />
+            <AcademicAgentLaunchPanel
+              workflow={academicWorkflow}
+              runtime={academicRuntime}
+              instruction={academicInstruction}
+              externalApiReady={academicExternalApiReady}
+              sourceAttached={Boolean(uploadSession)}
+              loading={academicLaunchLoading}
+              disabled={academicLaunchDisabled}
+              onWorkflowChange={setAcademicWorkflow}
+              onRuntimeChange={setAcademicRuntime}
+              onInstructionChange={setAcademicInstruction}
+              onLaunch={launchAcademicAgent}
             />
           </div>
           <div className="configuration-actions">
@@ -1572,6 +1639,113 @@ function formatGenerationTokens(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
   if (value >= 1000) return `${(value / 1000).toFixed(1)}k`;
   return String(value);
+}
+
+function defaultAcademicInstruction(workflow: AcademicWorkflowId): string {
+  if (workflow === "literature_review") {
+    return "Create a concise literature review around the paper topic.";
+  }
+  if (workflow === "paper_qa") {
+    return "Answer the user's academic question using the available context.";
+  }
+  return "Summarize the paper's problem, method, evidence, and contribution.";
+}
+
+function AcademicAgentLaunchPanel({
+  workflow,
+  runtime,
+  instruction,
+  externalApiReady,
+  sourceAttached,
+  loading,
+  disabled,
+  onWorkflowChange,
+  onRuntimeChange,
+  onInstructionChange,
+  onLaunch,
+}: {
+  workflow: AcademicWorkflowId;
+  runtime: AcademicAgentRuntime;
+  instruction: string;
+  externalApiReady: boolean;
+  sourceAttached: boolean;
+  loading: boolean;
+  disabled: boolean;
+  onWorkflowChange: (workflow: AcademicWorkflowId) => void;
+  onRuntimeChange: (runtime: AcademicAgentRuntime) => void;
+  onInstructionChange: (instruction: string) => void;
+  onLaunch: () => Promise<void>;
+}) {
+  const { t } = useLocale();
+  const runtimeBlocked = runtime === "external_api" && !externalApiReady;
+
+  return (
+    <section className="panel academic-agent-launch-panel">
+      <div className="panel-title-row">
+        <Bot size={15} className="panel-title-icon" />
+        <span className="panel-title">{t("academicAgent.title")}</span>
+      </div>
+      <div className="academic-agent-controls">
+        <label className="form-field">
+          <span>{t("academicAgent.workflow")}</span>
+          <select
+            value={workflow}
+            onChange={(event) => onWorkflowChange(event.target.value as AcademicWorkflowId)}
+          >
+            <option value="paper_summary">{t("academicAgent.workflow.summary")}</option>
+            <option value="literature_review">{t("academicAgent.workflow.literature")}</option>
+            <option value="paper_qa">{t("academicAgent.workflow.qa")}</option>
+          </select>
+        </label>
+        <div className="academic-agent-runtime">
+          <span>{t("academicAgent.runtime")}</span>
+          <div className="segmented-control runtime-toggle" role="tablist">
+            <button
+              type="button"
+              className={runtime === "external_api" ? "active" : ""}
+              onClick={() => onRuntimeChange("external_api")}
+            >
+              API
+            </button>
+            <button
+              type="button"
+              className={runtime === "local_demo" ? "active" : ""}
+              onClick={() => onRuntimeChange("local_demo")}
+            >
+              Demo
+            </button>
+          </div>
+        </div>
+        <label className="form-field">
+          <span>{t("academicAgent.instruction")}</span>
+          <textarea
+            rows={3}
+            value={instruction}
+            placeholder={t("academicAgent.placeholder")}
+            onChange={(event) => onInstructionChange(event.target.value)}
+          />
+        </label>
+        <div className="academic-agent-status-row">
+          <span className={sourceAttached ? "academic-agent-status-ok" : ""}>
+            <FileText size={13} />
+            {sourceAttached ? t("academicAgent.sourceAttached") : t("academicAgent.sourceOptional")}
+          </span>
+          {runtimeBlocked ? (
+            <span className="academic-agent-status-warn">{t("academicAgent.apiMissing")}</span>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          className="primary-button full-width academic-agent-launch-button"
+          disabled={disabled}
+          onClick={() => void onLaunch()}
+        >
+          {loading ? <LoaderCircle size={16} className="spin" /> : <Play size={16} />}
+          {t("academicAgent.launch")}
+        </button>
+      </div>
+    </section>
+  );
 }
 
 function SourcesPanel({

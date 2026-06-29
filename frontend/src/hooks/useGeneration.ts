@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { cancelJob, deleteJob, deleteSession, fetchBackendHealth, fetchJobEvents, fetchJobStatus, fetchPreview, fetchProjectPreview, fetchProviders, generatePresentation, interruptGenerationAgent, isNotFoundError, refinePresentation, sendGenerationAgentFeedback, uploadPaper } from "../lib/api";
+import { cancelJob, deleteJob, deleteSession, fetchBackendHealth, fetchJobEvents, fetchJobStatus, fetchPreview, fetchProjectPreview, fetchProviders, generatePresentation, interruptGenerationAgent, isNotFoundError, refinePresentation, sendGenerationAgentFeedback, startAcademicAgentRun as requestAcademicAgentRun, uploadPaper } from "../lib/api";
 import type {
+  AcademicAgentRunRequest,
   CriticEvent,
   GenerateRequestPayload,
   GenerationOptions,
@@ -126,6 +127,7 @@ interface GenerationState {
   uploadFile: (file: File) => Promise<void>;
   clearUploadSession: () => Promise<void>;
   startGeneration: (payload: GenerateRequestPayload) => Promise<string>;
+  startAcademicAgentRun: (payload: AcademicAgentRunRequest) => Promise<string>;
   startRefine: (payload: RefineRequestPayload) => Promise<string>;
   cancelCurrentRun: () => Promise<void>;
   interruptCurrentAgent: () => Promise<void>;
@@ -221,7 +223,11 @@ function buildHistoryItemFromRun(history: GenerationHistoryItem[], run?: RunSnap
 
   return {
     jobId: run.jobId,
-    fileName: run.uploadSession?.file_info.name ?? existing?.fileName ?? run.jobId,
+    fileName:
+      run.uploadSession?.file_info.name ??
+      existing?.fileName ??
+      academicWorkflowHistoryName(run.currentRunConfig?.options.agent_config?.workflow) ??
+      run.jobId,
     sourceType: run.uploadSession?.file_info.source_type ?? existing?.sourceType,
     status,
     slideCount,
@@ -243,6 +249,19 @@ function buildHistoryItemFromRun(history: GenerationHistoryItem[], run?: RunSnap
     // previously in history. ``null`` clears the slot on success.
     error: run.error ?? existing?.error ?? null,
   } satisfies GenerationHistoryItem;
+}
+
+function academicWorkflowHistoryName(workflow?: string | null): string | undefined {
+  if (workflow === "paper_summary") {
+    return "Academic Agent · Paper Summary";
+  }
+  if (workflow === "literature_review") {
+    return "Academic Agent · Literature Review";
+  }
+  if (workflow === "paper_qa") {
+    return "Academic Agent · Paper Q&A";
+  }
+  return undefined;
 }
 
 function deriveRunStatus(run: RunSnapshot, existing?: GenerationHistoryItem): string {
@@ -723,6 +742,67 @@ export const useGeneration = create<GenerationState>()(
               : buildEnrichmentPlaceholder(payload.options.research_config),
           error: undefined,
           result: undefined,
+          selectedSlide: undefined,
+        });
+        set((state) => ({
+          ...applyRunToCurrent(run),
+          runs: {
+            ...state.runs,
+            [response.job_id]: run,
+          },
+        }));
+        sessionStorage.setItem(`${LIVE_JOB_STORAGE_PREFIX}${response.job_id}`, "1");
+        get().syncHistory(response.job_id);
+        return response.job_id;
+      },
+      async startAcademicAgentRun(payload) {
+        const response = await requestAcademicAgentRun(payload);
+        const initialJob = await fetchJobStatus(response.job_id).catch(() => undefined);
+        const run = createRunSnapshot(response.job_id, {
+          uploadSession: get().uploadSession,
+          job: {
+            status: initialJob?.status ?? response.status,
+            progress: initialJob?.progress ?? 0,
+            message: initialJob?.message ?? "Queued academic agent run",
+            slides_completed: initialJob?.slides_completed ?? 0,
+            total_slides: initialJob?.total_slides ?? 0,
+            output_path: initialJob?.output_path,
+            error: initialJob?.error,
+            provider: initialJob?.provider ?? "agent:academic",
+            model: initialJob?.model ?? payload.model_config?.model ?? (payload.runtime === "local_demo" ? "local-demo" : "external-api"),
+            base_url: initialJob?.base_url ?? payload.model_config?.base_url,
+          },
+          logs: ["[agent] Queued academic agent run"],
+          agentMessages: [],
+          currentRunConfig: {
+            provider: initialJob?.provider ?? "agent:academic",
+            model: initialJob?.model ?? payload.model_config?.model ?? (payload.runtime === "local_demo" ? "local-demo" : "external-api"),
+            baseUrl: initialJob?.base_url ?? payload.model_config?.base_url,
+            options: {
+              generation_backend: "agent",
+              agent_config: {
+                runtime: "external_api",
+                workflow: payload.workflow_id,
+                model: payload.model_config?.model,
+                reply_language: "zh",
+              },
+              canvas_format: "academic_text",
+              style: "academic",
+              language: "zh",
+              detail_level: "normal",
+            },
+            parentJobId: null,
+          },
+          error: undefined,
+          result: response.project_dir
+            ? {
+                job_id: response.job_id,
+                project_dir: response.project_dir,
+                slides: [],
+                output_path: initialJob?.output_path,
+                status: initialJob?.status ?? response.status,
+              }
+            : undefined,
           selectedSlide: undefined,
         });
         set((state) => ({

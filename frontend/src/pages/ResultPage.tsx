@@ -143,6 +143,11 @@ export function ResultPage() {
       historyEntry?.provider?.startsWith("agent:") ||
       job?.provider?.startsWith("agent:"),
   );
+  const isAcademicAgentResult = Boolean(
+    historyEntry?.provider === "agent:academic" ||
+      job?.provider === "agent:academic",
+  );
+  const isInteractiveAgentResult = isAgentResult && !isAcademicAgentResult;
   const outputPathLooksAgentRun = Boolean(outputPath?.replace(/\\/g, "/").includes("/agent_artifacts/"));
   const agentRunProjectDir = historyEntry?.projectDir ?? result?.project_dir ?? deriveProjectDirFromOutputPath(outputPath);
   const shouldLoadAgentRunReport = Boolean(isAgentResult || outputPathLooksAgentRun);
@@ -180,7 +185,7 @@ export function ResultPage() {
   }, [activeJobId, jobId, liveJob, liveResult]);
 
   useEffect(() => {
-    if (!jobId || !isAgentResult || resultRunStatus !== "complete") {
+    if (!jobId || !isInteractiveAgentResult || resultRunStatus !== "complete") {
       return;
     }
     if (requestedAgentHistoryForJob.current === jobId) {
@@ -197,7 +202,7 @@ export function ResultPage() {
         connect(jobId, { replayFromStart: true });
       }
     });
-  }, [connect, hydrateAgentHistory, isAgentResult, jobId, resultRunStatus]);
+  }, [connect, hydrateAgentHistory, isInteractiveAgentResult, jobId, resultRunStatus]);
 
   useEffect(() => {
     let cancelled = false;
@@ -207,30 +212,38 @@ export function ResultPage() {
       const canLoadFromProject = Boolean(projectDir) && currentJobId !== activeJobId;
 
       try {
-        const [nextResult, nextJob] = canLoadFromProject
-          ? await Promise.all([
-              fetchProjectPreview(projectDir!),
-              fetchJobStatus(currentJobId).catch(() => {
-                if (!entry) {
-                  throw new Error("Job not found.");
-                }
-                return buildStoredJob(entry);
-              }),
-            ])
-          : await Promise.all([
-              fetchPreview(currentJobId).catch(async () => {
+        const nextJob = await fetchJobStatus(currentJobId).catch(() => {
+          if (!entry) {
+            throw new Error("Job not found.");
+          }
+          return buildStoredJob(entry);
+        });
+        let nextResult: PreviewResponse;
+        try {
+          nextResult = canLoadFromProject
+            ? await fetchProjectPreview(projectDir!)
+            : await fetchPreview(currentJobId).catch(async () => {
                 if (!projectDir) {
                   throw new Error("Result not found.");
                 }
                 return fetchProjectPreview(projectDir);
-              }),
-              fetchJobStatus(currentJobId).catch(() => {
-                if (!entry) {
-                  throw new Error("Job not found.");
-                }
-                return buildStoredJob(entry);
-              }),
-            ]);
+              });
+        } catch (previewError) {
+          const normalizedOutput = (nextJob.output_path ?? entry?.outputPath ?? "").replace(/\\/g, "/");
+          const reportFirstAgentRun =
+            nextJob.provider === "agent:academic" ||
+            normalizedOutput.includes("/agent_artifacts/");
+          if (!reportFirstAgentRun) {
+            throw previewError;
+          }
+          nextResult = {
+            job_id: currentJobId,
+            project_dir: projectDir ?? deriveProjectDirFromOutputPath(nextJob.output_path),
+            slides: [],
+            output_path: nextJob.output_path ?? null,
+            status: nextJob.status,
+          };
+        }
 
         if (cancelled) {
           return;
@@ -687,7 +700,7 @@ export function ResultPage() {
 
         {isAgentResult || shouldLoadAgentRunReport ? (
           <aside className="configuration-panel result-agent-side-panel">
-            {isAgentResult ? (
+            {isInteractiveAgentResult ? (
               <GenerationAgentConsole
                 job={job ?? undefined}
                 jobId={jobId ?? undefined}

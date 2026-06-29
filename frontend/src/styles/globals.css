@@ -4220,6 +4220,55 @@ body::before {
   gap: 10px;
 }
 
+.academic-agent-launch-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.academic-agent-controls {
+  display: grid;
+  gap: 10px;
+}
+
+.academic-agent-controls .form-field,
+.academic-agent-runtime {
+  display: grid;
+  gap: 6px;
+}
+
+.academic-agent-runtime > span {
+  color: var(--body-color);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.academic-agent-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted-color);
+  font-size: 12px;
+}
+
+.academic-agent-status-row span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.academic-agent-status-ok {
+  color: var(--success);
+}
+
+.academic-agent-status-warn {
+  color: var(--warning);
+}
+
+.academic-agent-launch-button {
+  min-height: 42px;
+}
+
 .workbench-agent-confirm-backdrop {
   position: fixed;
   inset: 0;
