@@ -76,6 +76,78 @@ def test_memory_service_records_update_and_delete_history(tmp_path: Path) -> Non
     assert [entry["action"] for entry in history] == ["add", "update", "delete"]
 
 
+def test_memory_service_reinforces_duplicate_memories(tmp_path: Path) -> None:
+    service = SQLiteMemoryService(tmp_path)
+
+    first = service.add(
+        kind="procedure",
+        text="Reviewer must check citation grounding.",
+        scope="agent",
+        agent_id="reviewer",
+        source_ref="agent_artifacts/reviews/paper_summary.md",
+    )
+    second = service.add(
+        kind="procedure",
+        text="Reviewer must check citation grounding.",
+        scope="agent",
+        agent_id="reviewer",
+        source_ref="agent_artifacts/reviews/paper_summary.md",
+    )
+    all_items = service.get_all(MemoryQuery(text="", kinds=("procedure",), agent_id="reviewer"))
+    history = service.history(first.id)
+
+    assert second.id == first.id
+    assert second.reinforcement == 2
+    assert len(all_items) == 1
+    assert [entry["action"] for entry in history] == ["add", "reinforce"]
+
+
+def test_memory_search_prefers_concise_relevant_memory_over_noisy_memory(
+    tmp_path: Path,
+) -> None:
+    service = SQLiteMemoryService(tmp_path)
+    concise = service.add(
+        kind="procedure",
+        text="Citation grounding requires checking paper evidence.",
+        scope="agent",
+        agent_id="reviewer",
+    )
+    service.add(
+        kind="procedure",
+        text=(
+            "Citation grounding requires checking paper evidence, but this memory also "
+            "mentions layout colors animation deployment unrelated dashboards and many extra terms."
+        ),
+        scope="agent",
+        agent_id="reviewer",
+    )
+
+    hits = service.search(
+        MemoryQuery(
+            text="citation grounding paper evidence",
+            kinds=("procedure",),
+            agent_id="reviewer",
+            limit=2,
+        )
+    )
+
+    assert hits[0].item.id == concise.id
+
+
+def test_memory_search_uses_reinforcement_as_small_tiebreaker(tmp_path: Path) -> None:
+    service = SQLiteMemoryService(tmp_path)
+    service.add(kind="preference", text="Use concise academic summaries.", scope="user")
+    reinforced = service.add(kind="preference", text="Use grounded academic summaries.", scope="user")
+    service.add(kind="preference", text="Use grounded academic summaries.", scope="user")
+
+    hits = service.search(
+        MemoryQuery(text="use academic summaries", kinds=("preference",), scope="user")
+    )
+
+    assert hits[0].item.id == reinforced.id
+    assert hits[0].item.reinforcement == 2
+
+
 def test_memory_context_builder_groups_and_bounds_hits(tmp_path: Path) -> None:
     service = SQLiteMemoryService(tmp_path)
     service.add(

@@ -126,6 +126,9 @@ class SQLiteMemoryService:
             created_at=now,
             updated_at=now,
         )
+        duplicate = self._find_duplicate(item)
+        if duplicate is not None:
+            return self._reinforce(duplicate, item)
         with self._connect() as db:
             db.execute(
                 """
@@ -330,6 +333,75 @@ class SQLiteMemoryService:
             ),
         )
 
+    def _find_duplicate(self, item: MemoryItem) -> MemoryItem | None:
+        with self._connect() as db:
+            rows = db.execute(
+                """
+                SELECT id, kind, text, scope, metadata, user_id, agent_id, run_id,
+                       workflow_id, source_ref, reinforcement, created_at, updated_at
+                FROM memory_items
+                WHERE status = 'active'
+                  AND kind = ?
+                  AND scope = ?
+                  AND user_id = ?
+                  AND agent_id = ?
+                  AND run_id = ?
+                  AND workflow_id = ?
+                  AND source_ref = ?
+                ORDER BY updated_at DESC, id ASC
+                """,
+                (
+                    item.kind,
+                    item.scope,
+                    item.user_id,
+                    item.agent_id,
+                    item.run_id,
+                    item.workflow_id,
+                    item.source_ref,
+                ),
+            ).fetchall()
+        target = _identity_text(item.text)
+        for row in rows:
+            current = _row_to_item(row)
+            if current is not None and _identity_text(current.text) == target:
+                return current
+        return None
+
+    def _reinforce(self, current: MemoryItem, incoming: MemoryItem) -> MemoryItem:
+        now = _now_iso()
+        metadata = {**current.metadata, **incoming.metadata}
+        reinforced = MemoryItem(
+            id=current.id,
+            kind=current.kind,
+            text=current.text,
+            scope=current.scope,
+            metadata=metadata,
+            user_id=current.user_id,
+            agent_id=current.agent_id,
+            run_id=current.run_id,
+            workflow_id=current.workflow_id,
+            source_ref=current.source_ref,
+            reinforcement=current.reinforcement + incoming.reinforcement,
+            created_at=current.created_at,
+            updated_at=now,
+        )
+        with self._connect() as db:
+            db.execute(
+                """
+                UPDATE memory_items
+                SET metadata = ?, reinforcement = ?, updated_at = ?
+                WHERE id = ? AND status = 'active'
+                """,
+                (
+                    json.dumps(reinforced.metadata, ensure_ascii=False, sort_keys=True),
+                    reinforced.reinforcement,
+                    reinforced.updated_at,
+                    reinforced.id,
+                ),
+            )
+            self._record_history(db, reinforced, action="reinforce", relation="duplicate")
+        return reinforced
+
 
 def _item_row(item: MemoryItem) -> tuple[Any, ...]:
     return (
@@ -407,7 +479,10 @@ def _score(query_tokens: set[str], item: MemoryItem) -> float:
     overlap = query_tokens.intersection(item_tokens)
     if not overlap:
         return 0.0
-    return (len(overlap) / len(query_tokens)) + min(item.reinforcement, 20) * 0.01
+    coverage = len(overlap) / len(query_tokens)
+    density = len(overlap) / len(item_tokens)
+    reinforcement_boost = min(item.reinforcement, 20) * 0.01
+    return coverage + density * 0.25 + reinforcement_boost
 
 
 def _tokens(value: str) -> set[str]:
@@ -427,3 +502,7 @@ def _clean_text(value: str | None) -> str:
     if not text:
         raise ValueError("Memory text cannot be empty.")
     return text
+
+
+def _identity_text(value: str) -> str:
+    return " ".join(str(value or "").casefold().split())
