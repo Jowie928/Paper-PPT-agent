@@ -359,11 +359,14 @@ class TraceRecorder:
             output_path=output_path,
             metadata=metadata or {},
         )
-        self.trace_dir.mkdir(parents=True, exist_ok=True)
-        self.summary_path.write_text(
-            json.dumps(summary, ensure_ascii=False, indent=2, default=str),
-            encoding="utf-8",
-        )
+        try:
+            self.trace_dir.mkdir(parents=True, exist_ok=True)
+            self.summary_path.write_text(
+                json.dumps(summary, ensure_ascii=False, indent=2, default=str),
+                encoding="utf-8",
+            )
+        except Exception as exc:  # noqa: BLE001 - tracing must not break workflows
+            logger.warning("trace summary write failed: %s", exc, extra={"trace_error": str(exc)})
         return self.summary_path
 
     def _event(

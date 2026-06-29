@@ -84,6 +84,16 @@ def test_trace_recorder_records_harness_attempt(tmp_path: Path) -> None:
     assert event.failure == {"stage": "payload_validation", "message": "missing_fields"}
 
 
+def test_trace_summary_write_failure_does_not_crash_workflow(tmp_path: Path) -> None:
+    recorder = TraceRecorder(tmp_path, run_id="run-1", workflow_id="paper_to_ppt")
+    recorder.record_workflow_started()
+    recorder.summary_path.mkdir(parents=True)
+
+    path = recorder.write_summary(status="complete")
+
+    assert path == recorder.summary_path
+
+
 def test_trace_types_are_exported_from_agent_runtime_package() -> None:
     from backend.agent_runtime import TraceEvent as ExportedTraceEvent
     from backend.agent_runtime import TraceRecorder as ExportedTraceRecorder
