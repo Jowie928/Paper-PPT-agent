@@ -29,6 +29,7 @@ A multi-agent pipeline for automatically generating editable PowerPoint presenta
 - [📸 Demo](#-demo)
 - [⚙️ Requirements](#️-requirements)
 - [🚀 Quick Start](#-quick-start)
+- [🧪 Academic Agent Demo](#-academic-agent-demo)
 - [📋 Changelog](#-changelog)
 - [🗺️ Roadmap](#️-roadmap)
 - [🙏 Acknowledgements](#-acknowledgements)
@@ -41,6 +42,7 @@ A multi-agent pipeline for automatically generating editable PowerPoint presenta
 | Feature | Description |
 |:--------|:------------|
 | **Multi-Agent Pipeline** | Strategist → Executor → Critic three-stage collaboration for content extraction and layout generation |
+| **Academic Agent Demo** | One command exercises coordinator, planner, memory, tool runtime, trace/eval, and handoff for the academic multi-agent path |
 | **Agent Generation Mode** | The workbench supports local Claude Code / Codex runtimes for presentation generation |
 | **Static + Visual QA** | Automatically detects text overflow, element overlap, low contrast, and triggers repair |
 | **Icon Semantic Matching** | RAG semantic search via Gemini Embedding to automatically match icons to slide content |
@@ -102,6 +104,18 @@ cd frontend && npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
 </details>
+
+---
+
+## 🧪 Academic Agent Demo
+
+This branch includes a lightweight academic multi-agent demo. Fake mode is the default and does not require an API key:
+
+```powershell
+python scripts\run_academic_agent_demo.py --workflow paper_summary
+```
+
+It exercises workflow selection, role execution, memory, tool runtime, trace/eval, and handoff. See [docs/AGENT_DEMO.md](docs/AGENT_DEMO.md) for usage and [docs/AGENT_ARCHITECTURE.md](docs/AGENT_ARCHITECTURE.md) for the architecture explanation.
 
 ---
 

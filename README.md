@@ -29,6 +29,7 @@
 - [📸 效果展示](#-效果展示)
 - [⚙️ 环境要求](#️-环境要求)
 - [🚀 快速开始](#-快速开始)
+- [🧪 Academic Agent Demo](#-academic-agent-demo)
 - [📋 更新日志](#-更新日志)
 - [🗺️ 开发计划](#️-开发计划)
 - [🙏 参考项目](#-参考项目)
@@ -41,6 +42,7 @@
 | 功能 | 说明 |
 |:-----|:-----|
 | **多智能体流水线** | Strategist → Executor → Critic 三阶段协作，内容提炼与版式生成一体化 |
+| **Academic Agent Demo** | 一条命令跑通 coordinator、planner、memory、tool runtime、trace/eval、handoff 的学术多智能体闭环 |
 | **Agent 生成模式** | 工作台支持 Claude Code / Codex 本机 Agent 运行时生成演示文稿 |
 | **静态 + 视觉 QA** | 自动检测文字溢出、元素重叠、低对比度等问题并触发修复 |
 | **图标语义匹配** | 基于 Gemini Embedding 的 RAG 语义搜索，自动匹配最合适的图标 |
@@ -102,6 +104,18 @@ cd frontend && npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
 </details>
+
+---
+
+## 🧪 Academic Agent Demo
+
+本分支提供一个轻量 academic 多智能体演示入口，默认使用 fake runner，不需要 API Key：
+
+```powershell
+python scripts\run_academic_agent_demo.py --workflow paper_summary
+```
+
+它会跑通 workflow 选择、多角色执行、memory、tool runtime、trace/eval 和 handoff。详细说明见 [docs/AGENT_DEMO.md](docs/AGENT_DEMO.md)，架构说明见 [docs/AGENT_ARCHITECTURE.md](docs/AGENT_ARCHITECTURE.md)。
 
 ---
 
