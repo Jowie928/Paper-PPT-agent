@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Bot, CircleCheck, Database, FileText, Info, Loader2, MessageSquareText, Sparkles, Type, Wand2, X } from "lucide-react";
+import { AgentRunReportPanel } from "../components/agent-report/AgentRunReportPanel";
 import { Layout } from "../components/layout/Layout";
 import { AgentLog } from "../components/progress/AgentLog";
 import { FloatingInspector } from "../components/progress/FloatingInspector";
@@ -8,11 +9,11 @@ import { inferActiveStage, PROGRESS_STAGES, ProgressPanel } from "../components/
 import { VersionHistory } from "../components/result/VersionHistory";
 import { useGeneration } from "../hooks/useGeneration";
 import { useLocale } from "../i18n";
-import { createPreviewSlide, deletePreviewSlide, duplicatePreviewSlide, fetchCriticHistory, fetchJobStatus, fetchPreview, fetchProjectPreview, getDownloadUrl, getDownloadUrlForOutput, isNotFoundError, reexportPresentation, updatePreviewSlide } from "../lib/api";
+import { createPreviewSlide, deletePreviewSlide, duplicatePreviewSlide, fetchAgentRunReport, fetchCriticHistory, fetchJobStatus, fetchPreview, fetchProjectPreview, getDownloadUrl, getDownloadUrlForOutput, isNotFoundError, reexportPresentation, updatePreviewSlide } from "../lib/api";
 import { FontCustomizer } from "../components/result/FontCustomizer";
 import { HoverTooltip } from "../components/common/HoverTooltip";
 import { translateJobMessage, translateStageStatus } from "../lib/i18nStatus";
-import type { CriticEvent, DeepSeekSettings, GenerateRequestPayload, GenerationHistoryItem, JobStatus, OpenAISettings, PreviewResponse, PreviewSlide, SlideDocument, SlideScene } from "../lib/types";
+import type { AgentRunReport, CriticEvent, DeepSeekSettings, GenerateRequestPayload, GenerationHistoryItem, JobStatus, OpenAISettings, PreviewResponse, PreviewSlide, SlideDocument, SlideScene } from "../lib/types";
 import { Switch } from "../components/ui/switch";
 import { Progress } from "../components/ui/progress";
 import { RecentTasksPanel } from "../components/history/RecentTasksPanel";
@@ -102,6 +103,9 @@ export function ResultPage() {
   const [slides, setSlides] = useState<PreviewSlide[]>([]);
   const [selectedSlide, setSelectedSlide] = useState<PreviewSlide | undefined>(undefined);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [agentRunReport, setAgentRunReport] = useState<AgentRunReport | null>(null);
+  const [agentRunReportLoading, setAgentRunReportLoading] = useState(false);
+  const [agentRunReportError, setAgentRunReportError] = useState<string | null>(null);
 
   const historyEntry = history.find((entry) => entry.jobId === jobId);
   const outputPath = job?.output_path ?? result?.output_path ?? historyEntry?.outputPath;
@@ -139,6 +143,9 @@ export function ResultPage() {
       historyEntry?.provider?.startsWith("agent:") ||
       job?.provider?.startsWith("agent:"),
   );
+  const outputPathLooksAgentRun = Boolean(outputPath?.replace(/\\/g, "/").includes("/agent_artifacts/"));
+  const agentRunProjectDir = historyEntry?.projectDir ?? result?.project_dir ?? deriveProjectDirFromOutputPath(outputPath);
+  const shouldLoadAgentRunReport = Boolean(isAgentResult || outputPathLooksAgentRun);
   const agentRuntime =
     historyEntry?.options?.agent_config?.runtime ??
     (historyEntry?.provider?.startsWith("agent:")
@@ -289,6 +296,45 @@ export function ResultPage() {
   useEffect(() => {
     setSelectedSlide((current) => pickSelectedSlide(slides, current));
   }, [slides]);
+
+  useEffect(() => {
+    if (!shouldLoadAgentRunReport || (!agentRunProjectDir && !jobId)) {
+      setAgentRunReport(null);
+      setAgentRunReportLoading(false);
+      setAgentRunReportError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setAgentRunReportLoading(true);
+    setAgentRunReportError(null);
+    fetchAgentRunReport({
+      projectDir: agentRunProjectDir,
+      jobId: agentRunProjectDir ? null : jobId,
+    })
+      .then((report) => {
+        if (!cancelled) {
+          setAgentRunReport(report);
+          setAgentRunReportError(null);
+        }
+      })
+      .catch((error) => {
+        if (cancelled) {
+          return;
+        }
+        setAgentRunReport(null);
+        setAgentRunReportError(isNotFoundError(error) ? null : error instanceof Error ? error.message : "Failed to load agent run report.");
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setAgentRunReportLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [agentRunProjectDir, jobId, shouldLoadAgentRunReport]);
 
   // Fetch critic events from backend when local data is empty (e.g. after
   // page refresh or server restart).  The backend persists critic events to
@@ -639,25 +685,30 @@ export function ResultPage() {
           } : undefined}
         />
 
-        {isAgentResult ? (
-          <GenerationAgentConsole
-            job={job ?? undefined}
-            jobId={jobId ?? undefined}
-            runtime={agentRuntime}
-            messages={agentMessages}
-            canStop={canCancelDisplayedRun}
-            stopPending={cancelLoading || resultRunStatus === "cancelling" || resultRunStatus === "pausing"}
-            allowSendWhenTerminal
-            onStop={async () => {
-              setCancelLoading(true);
-              try {
-                await cancelCurrentRun();
-              } finally {
-                setCancelLoading(false);
-              }
-            }}
-            onSend={handleAgentResultSend}
-          />
+        {isAgentResult || shouldLoadAgentRunReport ? (
+          <aside className="configuration-panel result-agent-side-panel">
+            {isAgentResult ? (
+              <GenerationAgentConsole
+                job={job ?? undefined}
+                jobId={jobId ?? undefined}
+                runtime={agentRuntime}
+                messages={agentMessages}
+                canStop={canCancelDisplayedRun}
+                stopPending={cancelLoading || resultRunStatus === "cancelling" || resultRunStatus === "pausing"}
+                allowSendWhenTerminal
+                onStop={async () => {
+                  setCancelLoading(true);
+                  try {
+                    await cancelCurrentRun();
+                  } finally {
+                    setCancelLoading(false);
+                  }
+                }}
+                onSend={handleAgentResultSend}
+              />
+            ) : null}
+            <AgentRunReportSlot report={agentRunReport} loading={agentRunReportLoading} error={agentRunReportError} />
+          </aside>
         ) : (
           <aside className="configuration-panel result-configuration-panel">
             <div className="workspace-panel-header">
@@ -807,6 +858,37 @@ function ResultSourceSummary({ historyEntry }: { historyEntry?: GenerationHistor
       </div>
     </div>
   );
+}
+
+function AgentRunReportSlot({
+  report,
+  loading,
+  error,
+}: {
+  report: AgentRunReport | null;
+  loading: boolean;
+  error: string | null;
+}) {
+  if (report) {
+    return <AgentRunReportPanel report={report} />;
+  }
+  if (loading) {
+    return (
+      <section className="agent-run-report agent-run-report-state">
+        <Loader2 size={16} className="spin" />
+        <span>Loading run report...</span>
+      </section>
+    );
+  }
+  if (error) {
+    return (
+      <section className="agent-run-report agent-run-report-state agent-run-report-error">
+        <Info size={16} />
+        <span>{error}</span>
+      </section>
+    );
+  }
+  return null;
 }
 
 function ResultSlideWorkspace({

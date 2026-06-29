@@ -7675,6 +7675,182 @@ body::before {
   gap: 12px;
 }
 
+.result-agent-side-panel {
+  grid-area: config;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.result-agent-side-panel .generation-agent-console {
+  grid-area: auto;
+  height: auto;
+  min-height: 260px;
+  flex: 1 1 52%;
+}
+
+.agent-run-report {
+  display: grid;
+  flex: 0 1 48%;
+  min-height: 240px;
+  gap: 12px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.agent-run-report-state {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  min-height: 54px;
+  color: var(--body-color);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.agent-run-report-error {
+  color: var(--danger);
+  background: var(--error-bg);
+  border-color: var(--error-border);
+}
+
+.agent-run-report-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.agent-run-report-header h2 {
+  margin: 0;
+  color: var(--heading-color);
+  font-size: 16px;
+  font-weight: 750;
+}
+
+.agent-run-report-header p,
+.agent-run-muted {
+  margin: 4px 0 0;
+  color: var(--muted-text);
+  font-size: 12px;
+}
+
+.agent-run-report-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+.agent-run-card,
+.agent-run-report-section {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--surface-inset);
+}
+
+.agent-run-card h3,
+.agent-run-report-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 8px;
+  color: var(--heading-color);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.agent-run-card p {
+  margin: 0;
+  color: var(--body-color);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.agent-run-card ul,
+.agent-run-diagnosis {
+  display: grid;
+  gap: 7px;
+  margin: 9px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-run-card li,
+.agent-run-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  color: var(--body-color);
+  font-size: 12px;
+}
+
+.agent-run-card li span,
+.agent-run-check span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-run-card dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 5px 9px;
+  margin: 9px 0 0;
+  color: var(--body-color);
+  font-size: 12px;
+}
+
+.agent-run-card dt {
+  color: var(--muted-text);
+}
+
+.agent-run-card dd {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-run-checks {
+  display: grid;
+  gap: 7px;
+}
+
+.agent-run-check {
+  justify-content: flex-start;
+}
+
+.agent-run-check em {
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--muted-text);
+  font-style: normal;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-run-diagnosis li {
+  color: var(--body-color);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .result-configuration-panel .versions-panel {
   padding-top: 12px;
   border-top: 1px solid var(--border-soft);
