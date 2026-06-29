@@ -58,6 +58,11 @@ async def run_paper_ppt_agent_mvp(
         run_id=run_id,
         workflow_id=coordinator_decision.workflow.workflow_id,
     )
+    planner_metadata = (
+        coordinator_decision.planner.trace_metadata()
+        if coordinator_decision.planner is not None
+        else {}
+    )
     trace.record_workflow_started(
         metadata={
             "workflow_name": coordinator_decision.workflow.display_name,
@@ -66,6 +71,7 @@ async def run_paper_ppt_agent_mvp(
             "project_dir": str(project_path),
             "source_type": getattr(request, "source_type", None),
             "total_slides": total_slides,
+            **planner_metadata,
         }
     )
     memory = FileMemoryStore(project_path)

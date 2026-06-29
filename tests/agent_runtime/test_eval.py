@@ -11,7 +11,12 @@ from backend.agent_runtime.trace import TraceRecorder
 def _successful_trace(tmp_path: Path) -> TraceRecorder:
     recorder = TraceRecorder(tmp_path, run_id="run-1", workflow_id="paper_to_ppt")
     recorder.record_workflow_started(
-        metadata={"agent_team": ["researcher", "storyboarder", "slide_builder", "reviewer"]}
+        metadata={
+            "agent_team": ["researcher", "storyboarder", "slide_builder", "reviewer"],
+            "planner_confidence": 1.0,
+            "planner_reason": "Selected explicit workflow 'paper_to_ppt'.",
+            "planner_candidate_scores": [{"workflow_id": "paper_to_ppt", "score": 1.0}],
+        }
     )
     (tmp_path / "exports").mkdir(parents=True)
     (tmp_path / "exports" / "presentation_agent_mvp.pptx").write_bytes(b"pptx")
@@ -36,7 +41,14 @@ def _successful_academic_trace(
     omit_permission_for_task_id: str = "",
 ) -> TraceRecorder:
     recorder = TraceRecorder(tmp_path, run_id="run-1", workflow_id="paper_summary")
-    recorder.record_workflow_started(metadata={"agent_team": ["researcher", "writer", "reviewer"]})
+    recorder.record_workflow_started(
+        metadata={
+            "agent_team": ["researcher", "writer", "reviewer"],
+            "planner_confidence": 1.0,
+            "planner_reason": "Selected explicit workflow 'paper_summary'.",
+            "planner_candidate_scores": [{"workflow_id": "paper_summary", "score": 1.0}],
+        }
+    )
     role_steps = (
         ("research", AgentRole.RESEARCHER, "write_research", "agent_artifacts/research/findings.md"),
         ("writing", AgentRole.WRITER, "write_markdown", "agent_artifacts/outputs/paper_summary.md"),
@@ -99,6 +111,29 @@ def test_eval_runner_flags_missing_artifact(tmp_path: Path) -> None:
 
     assert report.passed is False
     assert any(check.name == "result.artifact_exists" and not check.passed for check in report.checks)
+
+
+def test_eval_runner_checks_planner_metadata_for_registered_workflow(tmp_path: Path) -> None:
+    _successful_academic_trace(tmp_path)
+
+    report = EvalRunner(tmp_path).evaluate()
+
+    assert report.passed is True
+    assert any(check.name == "planner.trace_metadata" and check.passed for check in report.checks)
+
+
+def test_eval_runner_fails_when_planner_metadata_is_missing(tmp_path: Path) -> None:
+    recorder = TraceRecorder(tmp_path, run_id="run-1", workflow_id="paper_summary")
+    recorder.record_workflow_started(metadata={"agent_team": ["researcher", "writer", "reviewer"]})
+    recorder.write_summary(status="complete")
+
+    report = EvalRunner(tmp_path).evaluate()
+
+    assert report.passed is False
+    assert any(
+        check.name == "planner.trace_metadata" and not check.passed
+        for check in report.checks
+    )
 
 
 def test_eval_runner_checks_academic_tool_trace_for_completed_roles(tmp_path: Path) -> None:

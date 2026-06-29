@@ -132,3 +132,31 @@ async def test_paper_ppt_workflow_writes_trace_summary(tmp_path: Path) -> None:
     assert {"researcher", "storyboarder", "slide_builder", "reviewer"} <= set(
         summary["roles_run"]
     )
+
+
+@pytest.mark.asyncio
+async def test_paper_ppt_workflow_trace_includes_planner_metadata(tmp_path: Path) -> None:
+    events = [
+        event
+        async for event in run_paper_ppt_agent_mvp(
+            DummyRequest(num_pages=1),
+            project_dir=tmp_path,
+            runner_factory=lambda store: FakeRoleRunner(store),
+            export=False,
+        )
+    ]
+
+    rows = [
+        json.loads(line)
+        for line in (tmp_path / "agent_artifacts" / "trace" / "events.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    workflow_start = next(
+        row for row in rows if row["event_type"] == "workflow" and row["status"] == "started"
+    )
+
+    assert events[-1].status == "complete"
+    assert workflow_start["metadata"]["planner_confidence"] == 1.0
+    assert workflow_start["metadata"]["planner_reason"] == "Selected explicit workflow 'paper_to_ppt'."
+    assert workflow_start["metadata"]["planner_candidate_scores"]

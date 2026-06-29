@@ -89,6 +89,7 @@ class EvalRunner:
         run_id = _run_id(events, summary)
         checks = (
             self.evaluate_trace(events, summary, workflow_id)
+            + self.evaluate_planner(events, workflow_id)
             + self.evaluate_tools(events, workflow_id)
             + self.evaluate_artifacts(events, summary)
             + self.evaluate_robustness_cases(events)
@@ -156,6 +157,38 @@ class EvalRunner:
             )
         )
         return checks
+
+    def evaluate_planner(
+        self,
+        events: list[TraceEvent] | None = None,
+        workflow_id: str | None = None,
+    ) -> list[EvalCheck]:
+        events = events if events is not None else read_trace_events(self.project_dir)
+        workflow_id = workflow_id or _workflow_id(events, self._read_summary())
+        if workflow_id not in EXPECTED_ROLES_BY_WORKFLOW:
+            return []
+
+        workflow_start = next(
+            (
+                event
+                for event in events
+                if event.event_type == "workflow" and event.status == "started"
+            ),
+            None,
+        )
+        metadata = workflow_start.metadata if workflow_start is not None else {}
+        missing = _missing_planner_metadata(metadata, workflow_id)
+        return [
+            EvalCheck(
+                "planner.trace_metadata",
+                not missing,
+                "error",
+                "Workflow trace includes planner confidence, reason, and candidates."
+                if not missing
+                else "Workflow trace is missing planner decision metadata.",
+                metadata={"missing": missing},
+            )
+        ]
 
     def evaluate_tools(
         self,
@@ -357,6 +390,25 @@ def _artifact_paths(events: list[TraceEvent], summary: dict[str, Any]) -> list[s
         for relative_path in event.artifact_paths:
             _append_path(paths, relative_path)
     return paths
+
+
+def _missing_planner_metadata(metadata: dict[str, Any], workflow_id: str) -> list[str]:
+    missing: list[str] = []
+    confidence = metadata.get("planner_confidence")
+    if not isinstance(confidence, (int, float)):
+        missing.append("planner_confidence")
+    if not str(metadata.get("planner_reason") or "").strip():
+        missing.append("planner_reason")
+    scores = metadata.get("planner_candidate_scores")
+    if not isinstance(scores, list) or not scores:
+        missing.append("planner_candidate_scores")
+    elif workflow_id not in {
+        str(score.get("workflow_id") or "")
+        for score in scores
+        if isinstance(score, dict)
+    }:
+        missing.append("planner_candidate_scores.selected_workflow")
+    return missing
 
 
 def _expected_role_write_tools(events: list[TraceEvent]) -> list[tuple[str, str, str]]:
