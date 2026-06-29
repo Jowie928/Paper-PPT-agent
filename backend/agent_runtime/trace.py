@@ -266,6 +266,39 @@ class TraceRecorder:
         )
         return span_id
 
+    def record_tool(
+        self,
+        tool_name: str,
+        role: AgentRole,
+        *,
+        status: str,
+        task_id: str | None = None,
+        message: str = "",
+        artifact_paths: tuple[str, ...] | list[str] = (),
+        failure: dict[str, Any] | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> str:
+        span_id = _span_id("tool")
+        event_metadata = dict(metadata or {})
+        event_metadata["tool_name"] = tool_name
+        self.record(
+            self._event(
+                "tool",
+                status,
+                span_id=span_id,
+                task_id=task_id,
+                role=role,
+                stage=str(failure.get("stage")) if failure else None,
+                message=message,
+                started_at=now_iso() if status == "started" else None,
+                ended_at=now_iso() if status in {"complete", "error"} else None,
+                artifact_paths=tuple(artifact_paths),
+                failure=failure,
+                metadata=event_metadata,
+            )
+        )
+        return span_id
+
     def record_harness_attempt(self, payload: dict[str, Any]) -> str:
         span_id = _span_id("harness")
         status = str(payload.get("status") or "progress")

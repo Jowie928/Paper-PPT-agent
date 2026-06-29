@@ -84,6 +84,28 @@ def test_trace_recorder_records_harness_attempt(tmp_path: Path) -> None:
     assert event.failure == {"stage": "payload_validation", "message": "missing_fields"}
 
 
+def test_trace_recorder_records_tool_event(tmp_path: Path) -> None:
+    recorder = TraceRecorder(tmp_path, run_id="run-1", workflow_id="paper_summary")
+
+    recorder.record_tool(
+        "write_markdown",
+        AgentRole.WRITER,
+        status="complete",
+        task_id="writing",
+        artifact_paths=("agent_artifacts/outputs/paper_summary.md",),
+        metadata={"permission_decision": "allow"},
+    )
+
+    event = read_trace_events(tmp_path)[0]
+
+    assert event.event_type == "tool"
+    assert event.status == "complete"
+    assert event.task_id == "writing"
+    assert event.role == AgentRole.WRITER
+    assert event.metadata["tool_name"] == "write_markdown"
+    assert event.metadata["permission_decision"] == "allow"
+
+
 def test_trace_summary_write_failure_does_not_crash_workflow(tmp_path: Path) -> None:
     recorder = TraceRecorder(tmp_path, run_id="run-1", workflow_id="paper_to_ppt")
     recorder.record_workflow_started()
