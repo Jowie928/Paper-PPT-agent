@@ -25,6 +25,12 @@ from backend.agent_runtime.memory import (
 from backend.agent_runtime.permissions import PermissionCheck, PermissionPolicy
 from backend.agent_runtime.prompts import PromptBuilder, PromptLayer, PromptSection, build_prompt
 from backend.agent_runtime.task import AgentResult, AgentRole, AgentRunContext, AgentTask
+from backend.agent_runtime.tool_execution import (
+    ToolCall,
+    ToolExecutionRecord,
+    ToolExecutor,
+    build_project_tool_registry,
+)
 from backend.agent_runtime.tool_provider import LocalToolProvider, MCPToolProvider, RuntimeTool, ToolProvider
 from backend.agent_runtime.tools import (
     ToolDefinition,
@@ -68,6 +74,9 @@ __all__ = [
     "RuntimeTool",
     "SQLiteMemoryService",
     "ToolDefinition",
+    "ToolCall",
+    "ToolExecutionRecord",
+    "ToolExecutor",
     "ToolProvider",
     "ToolRegistry",
     "ToolResult",
@@ -79,6 +88,7 @@ __all__ = [
     "WorkflowStep",
     "build_prompt",
     "build_default_tool_registry",
+    "build_project_tool_registry",
     "extract_json_object",
     "repair_json_object",
     "role_failure_to_dict",
