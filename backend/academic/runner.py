@@ -20,6 +20,7 @@ from backend.agent_runtime.memory import FileMemoryStore, MemoryQuery, SQLiteMem
 from backend.agent_runtime.memory_context import MemoryContextBuilder
 from backend.agent_runtime.prompts import PromptSection, build_prompt
 from backend.agent_runtime.task import AgentResult, AgentRole, AgentTask
+from backend.agent_runtime.tool_execution import ToolCall, ToolExecutionRecord, ToolExecutor, build_project_tool_registry
 from backend.agent_runtime.tool_provider import LocalToolProvider
 from backend.agent_runtime.trace import TraceRecorder
 from backend.config import settings
@@ -145,7 +146,8 @@ async def run_academic_workflow(
 
     memory = FileMemoryStore(project_path)
     typed_memory = SQLiteMemoryService(project_path)
-    tool_provider = LocalToolProvider()
+    tool_provider = LocalToolProvider(registry=build_project_tool_registry(project_path))
+    tool_executor = ToolExecutor(provider=tool_provider, trace=trace)
     role_runner = runner or _build_external_runner(request, trace)
     memory.write(
         "run",
@@ -231,9 +233,23 @@ async def run_academic_workflow(
         result = await role_runner.run(task)
         _raise_if_failed(result, trace=trace, task=task)
         markdown = _result_markdown(result)
-        output_path = project_path / relative_output
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(markdown.rstrip() + "\n", encoding="utf-8")
+        tool_record = tool_executor.execute(
+            task.role,
+            ToolCall(
+                _write_tool_name(task.role),
+                {
+                    "path": relative_output,
+                    "content": markdown.rstrip() + "\n",
+                },
+                metadata={
+                    "workflow_id": decision.workflow.workflow_id,
+                    "step_id": step.step_id,
+                    "agent_id": agent.agent_id,
+                },
+            ),
+            task_id=task.task_id,
+        )
+        _raise_if_tool_failed(tool_record, trace=trace, task=task)
         trace.record_role_complete(
             task.task_id,
             task.role,
@@ -505,6 +521,18 @@ def _tool_names(provider: LocalToolProvider, role: AgentRole) -> tuple[str, ...]
     return tuple(tool.name for tool in provider.tools_for_role(role))
 
 
+def _write_tool_name(role: AgentRole) -> str:
+    if role == AgentRole.RETRIEVAL:
+        return "write_retrieval_notes"
+    if role == AgentRole.RESEARCHER:
+        return "write_research"
+    if role == AgentRole.WRITER:
+        return "write_markdown"
+    if role == AgentRole.REVIEWER:
+        return "write_review"
+    raise ValueError(f"No academic artifact write tool for role: {role.value}")
+
+
 def _write_handoff(
     project_dir: Path,
     decision: CoordinatorDecision,
@@ -546,6 +574,30 @@ def _raise_if_failed(
             trace.record_workflow_error(message=message, failure=failure)
             trace.write_summary(status="error", metadata={"failed_task_id": task.task_id})
         raise RuntimeError(result.error or "Academic role failed.")
+
+
+def _raise_if_tool_failed(
+    record: ToolExecutionRecord,
+    *,
+    trace: TraceRecorder,
+    task: AgentTask,
+) -> None:
+    if record.result.ok:
+        return
+    stage = (
+        "permission_denied"
+        if record.permission.decision.value == "deny"
+        else "tool_execution"
+    )
+    message = record.result.error or "Academic tool execution failed."
+    failure = {"stage": stage, "message": message, "tool_name": record.call.name}
+    trace.record_role_error(task.task_id, task.role, message=message, failure=failure)
+    trace.record_workflow_error(message=message, failure=failure)
+    trace.write_summary(
+        status="error",
+        metadata={"failed_task_id": task.task_id, "failed_tool": record.call.name},
+    )
+    raise RuntimeError(message)
 
 
 def _result_attempts(result: AgentResult) -> int:

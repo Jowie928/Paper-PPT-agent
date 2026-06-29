@@ -13,6 +13,7 @@ from backend.academic.runner import (
 )
 from backend.agent_runtime.harness import RetryPolicy
 from backend.agent_runtime.task import AgentRole, AgentTask
+from backend.agent_runtime.trace import read_trace_events
 
 
 class FakeAcademicClient:
@@ -206,3 +207,26 @@ async def test_academic_workflow_trace_includes_planner_metadata(tmp_path: Path)
     assert workflow_start["metadata"]["planner_confidence"] == 1.0
     assert workflow_start["metadata"]["planner_reason"] == "Selected explicit workflow 'paper_summary'."
     assert workflow_start["metadata"]["planner_candidate_scores"]
+
+
+@pytest.mark.asyncio
+async def test_academic_workflow_records_tool_events_for_artifact_writes(tmp_path: Path) -> None:
+    request = _request("paper_summary", "Summarize this paper.")
+
+    events = [
+        event
+        async for event in run_academic_workflow(
+            request,
+            project_dir=tmp_path,
+            runner=FakeAcademicRoleRunner(),
+        )
+    ]
+
+    tool_events = [
+        event
+        for event in read_trace_events(tmp_path)
+        if event.event_type == "tool" and event.status == "complete"
+    ]
+
+    assert events[-1].status == "complete"
+    assert any(event.metadata["tool_name"] == "write_markdown" for event in tool_events)
