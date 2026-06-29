@@ -16,6 +16,17 @@ EXPECTED_ROLES_BY_WORKFLOW: dict[str, tuple[str, ...]] = {
     "paper_qa": ("retrieval", "researcher", "writer", "reviewer"),
 }
 
+TOOL_EVAL_WORKFLOWS = frozenset({"paper_summary", "literature_review", "paper_qa"})
+
+EXPECTED_WRITE_TOOL_BY_ROLE: dict[str, str] = {
+    "retrieval": "write_retrieval_notes",
+    "researcher": "write_research",
+    "writer": "write_markdown",
+    "reviewer": "write_review",
+}
+
+PERMISSION_DECISIONS = frozenset({"allow", "deny"})
+
 STRUCTURED_FAILURE_STAGES = frozenset(
     {
         "json_completion",
@@ -78,6 +89,7 @@ class EvalRunner:
         run_id = _run_id(events, summary)
         checks = (
             self.evaluate_trace(events, summary, workflow_id)
+            + self.evaluate_tools(events, workflow_id)
             + self.evaluate_artifacts(events, summary)
             + self.evaluate_robustness_cases(events)
         )
@@ -141,6 +153,72 @@ class EvalRunner:
                 if not missing_roles
                 else f"Missing expected roles: {', '.join(missing_roles)}",
                 metadata={"expected_roles": list(expected_roles), "roles_run": roles_run},
+            )
+        )
+        return checks
+
+    def evaluate_tools(
+        self,
+        events: list[TraceEvent] | None = None,
+        workflow_id: str | None = None,
+    ) -> list[EvalCheck]:
+        events = events if events is not None else read_trace_events(self.project_dir)
+        workflow_id = workflow_id or _workflow_id(events, self._read_summary())
+        tool_events = [event for event in events if event.event_type == "tool"]
+        checks: list[EvalCheck] = []
+
+        if tool_events or workflow_id in TOOL_EVAL_WORKFLOWS:
+            invalid_metadata = [
+                _tool_event_label(event)
+                for event in tool_events
+                if not _tool_name(event)
+                or str(event.metadata.get("permission_decision") or "") not in PERMISSION_DECISIONS
+            ]
+            checks.append(
+                EvalCheck(
+                    "tools.permission_metadata",
+                    not invalid_metadata,
+                    "error",
+                    "Tool events include tool name and permission decision."
+                    if not invalid_metadata
+                    else "Tool events are missing permission metadata.",
+                    metadata={"invalid_events": invalid_metadata},
+                )
+            )
+
+        if workflow_id not in TOOL_EVAL_WORKFLOWS:
+            return checks
+
+        expected = _expected_role_write_tools(events)
+        completed = {
+            (
+                event.task_id or "",
+                event.role.value if event.role else "",
+                _tool_name(event),
+            )
+            for event in tool_events
+            if event.status == "complete"
+        }
+        missing = [
+            {"task_id": task_id, "role": role, "tool_name": tool_name}
+            for task_id, role, tool_name in expected
+            if (task_id, role, tool_name) not in completed
+        ]
+        checks.append(
+            EvalCheck(
+                "tools.expected_role_writes",
+                not missing,
+                "error",
+                "Completed academic roles have matching write-tool traces."
+                if not missing
+                else "Completed academic roles are missing expected write-tool traces.",
+                metadata={
+                    "expected": [
+                        {"task_id": task_id, "role": role, "tool_name": tool_name}
+                        for task_id, role, tool_name in expected
+                    ],
+                    "missing": missing,
+                },
             )
         )
         return checks
@@ -279,6 +357,29 @@ def _artifact_paths(events: list[TraceEvent], summary: dict[str, Any]) -> list[s
         for relative_path in event.artifact_paths:
             _append_path(paths, relative_path)
     return paths
+
+
+def _expected_role_write_tools(events: list[TraceEvent]) -> list[tuple[str, str, str]]:
+    expected: list[tuple[str, str, str]] = []
+    for event in events:
+        if event.event_type != "role" or event.status != "complete" or event.role is None:
+            continue
+        role = event.role.value
+        tool_name = EXPECTED_WRITE_TOOL_BY_ROLE.get(role)
+        if tool_name:
+            expected.append((event.task_id or "", role, tool_name))
+    return expected
+
+
+def _tool_name(event: TraceEvent) -> str:
+    return str(event.metadata.get("tool_name") or "")
+
+
+def _tool_event_label(event: TraceEvent) -> str:
+    role = event.role.value if event.role else "unknown-role"
+    task_id = event.task_id or "unknown-task"
+    tool_name = _tool_name(event) or "unknown-tool"
+    return f"{task_id}:{role}:{tool_name}"
 
 
 def _append_path(paths: list[str], value: Any) -> None:

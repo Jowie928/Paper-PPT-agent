@@ -29,6 +29,43 @@ def _successful_trace(tmp_path: Path) -> TraceRecorder:
     return recorder
 
 
+def _successful_academic_trace(
+    tmp_path: Path,
+    *,
+    skip_tool_task_id: str = "",
+    omit_permission_for_task_id: str = "",
+) -> TraceRecorder:
+    recorder = TraceRecorder(tmp_path, run_id="run-1", workflow_id="paper_summary")
+    recorder.record_workflow_started(metadata={"agent_team": ["researcher", "writer", "reviewer"]})
+    role_steps = (
+        ("research", AgentRole.RESEARCHER, "write_research", "agent_artifacts/research/findings.md"),
+        ("writing", AgentRole.WRITER, "write_markdown", "agent_artifacts/outputs/paper_summary.md"),
+        ("review", AgentRole.REVIEWER, "write_review", "agent_artifacts/reviews/paper_summary.md"),
+    )
+    for task_id, role, tool_name, artifact_path in role_steps:
+        path = tmp_path / artifact_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"# {task_id}\n", encoding="utf-8")
+        recorder.record_role_started(task_id, role)
+        if task_id != skip_tool_task_id:
+            metadata = {}
+            if task_id != omit_permission_for_task_id:
+                metadata["permission_decision"] = "allow"
+            recorder.record_tool(
+                tool_name,
+                role,
+                status="complete",
+                task_id=task_id,
+                artifact_paths=(artifact_path,),
+                metadata=metadata,
+            )
+        recorder.record_role_complete(task_id, role, artifact_paths=(artifact_path,))
+        recorder.record_artifact(artifact_path, kind="markdown", status="complete")
+    recorder.record_workflow_complete(output_path="agent_artifacts/outputs/paper_summary.md")
+    recorder.write_summary(status="complete", output_path="agent_artifacts/outputs/paper_summary.md")
+    return recorder
+
+
 def test_eval_runner_passes_successful_trace(tmp_path: Path) -> None:
     _successful_trace(tmp_path)
 
@@ -62,6 +99,40 @@ def test_eval_runner_flags_missing_artifact(tmp_path: Path) -> None:
 
     assert report.passed is False
     assert any(check.name == "result.artifact_exists" and not check.passed for check in report.checks)
+
+
+def test_eval_runner_checks_academic_tool_trace_for_completed_roles(tmp_path: Path) -> None:
+    _successful_academic_trace(tmp_path)
+
+    report = EvalRunner(tmp_path).evaluate()
+
+    assert report.passed is True
+    assert any(check.name == "tools.expected_role_writes" and check.passed for check in report.checks)
+    assert any(check.name == "tools.permission_metadata" and check.passed for check in report.checks)
+
+
+def test_eval_runner_fails_when_academic_role_write_tool_missing(tmp_path: Path) -> None:
+    _successful_academic_trace(tmp_path, skip_tool_task_id="writing")
+
+    report = EvalRunner(tmp_path).evaluate()
+
+    assert report.passed is False
+    assert any(
+        check.name == "tools.expected_role_writes" and not check.passed
+        for check in report.checks
+    )
+
+
+def test_eval_runner_flags_tool_trace_without_permission_metadata(tmp_path: Path) -> None:
+    _successful_academic_trace(tmp_path, omit_permission_for_task_id="writing")
+
+    report = EvalRunner(tmp_path).evaluate()
+
+    assert report.passed is False
+    assert any(
+        check.name == "tools.permission_metadata" and not check.passed
+        for check in report.checks
+    )
 
 
 def test_eval_runner_accepts_tool_failure_stages(tmp_path: Path) -> None:
