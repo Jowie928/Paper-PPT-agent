@@ -64,6 +64,26 @@ def test_eval_runner_flags_missing_artifact(tmp_path: Path) -> None:
     assert any(check.name == "result.artifact_exists" and not check.passed for check in report.checks)
 
 
+def test_eval_runner_accepts_tool_failure_stages(tmp_path: Path) -> None:
+    recorder = TraceRecorder(tmp_path, run_id="run-1", workflow_id="paper_summary")
+    recorder.record_tool(
+        "write_markdown",
+        AgentRole.WRITER,
+        status="error",
+        failure={"stage": "tool_execution", "message": "Path is outside project directory."},
+    )
+    recorder.record_tool(
+        "write_markdown",
+        AgentRole.REVIEWER,
+        status="error",
+        failure={"stage": "permission_denied", "message": "reviewer cannot use write_markdown."},
+    )
+
+    checks = EvalRunner(tmp_path).evaluate_robustness_cases()
+
+    assert checks[0].passed is True
+
+
 def test_eval_cli_writes_json_and_markdown_reports(tmp_path: Path, capsys) -> None:
     _successful_trace(tmp_path)
 

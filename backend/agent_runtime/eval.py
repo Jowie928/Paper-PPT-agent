@@ -23,6 +23,8 @@ STRUCTURED_FAILURE_STAGES = frozenset(
         "payload_validation",
         "artifact_write",
         "missing_outputs",
+        "permission_denied",
+        "tool_execution",
         "unsupported_role",
     }
 )
