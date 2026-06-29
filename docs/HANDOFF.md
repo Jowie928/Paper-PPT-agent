@@ -179,16 +179,22 @@ python -m backend.agent_runtime.eval --project-dir .pytest_tmp\paper-ppt-trace-e
 ## Latest Verification
 
 - `python -m pytest tests/agent_runtime tests/academic tests/workflows/paper_ppt tests/api/test_agent_mvp_dispatch.py -q --basetemp=.pytest_tmp`
-- Result: `100 passed`.
+- Result: `117 passed`.
+- Academic fake demo:
+  - Command: `python scripts\run_academic_agent_demo.py --workflow paper_summary --project-dir .pytest_tmp\academic-demo-final`
+  - Result: `workflow_id=paper_summary`, `eval_errors=0`
+  - Output: `.pytest_tmp\academic-demo-final\agent_artifacts\outputs\paper_summary.md`
+  - Handoff: `.pytest_tmp\academic-demo-final\agent_artifacts\HANDOFF.md`
+  - Eval report: `.pytest_tmp\academic-demo-final\agent_artifacts\eval\eval_report.md`
 - Paper-PPT fake smoke:
-  - Command: `python scripts\run_paper_ppt_agent_smoke.py --fake --num-pages 1 --project-dir .pytest_tmp\paper-ppt-trace-eval-smoke`
-  - Result: exported `.pytest_tmp\paper-ppt-trace-eval-smoke\exports\presentation_agent_mvp.pptx`
-  - Trace summary: `.pytest_tmp\paper-ppt-trace-eval-smoke\agent_artifacts\trace\summary.json`
-  - Memory DB: `.pytest_tmp\paper-ppt-trace-eval-smoke\agent_artifacts\memory\memory.db`
+  - Command: `python scripts\run_paper_ppt_agent_smoke.py --fake --num-pages 1 --project-dir .pytest_tmp\paper-ppt-demo-closure-smoke`
+  - Result: exported `.pytest_tmp\paper-ppt-demo-closure-smoke\exports\presentation_agent_mvp.pptx`
+  - Trace summary: `.pytest_tmp\paper-ppt-demo-closure-smoke\agent_artifacts\trace\summary.json`
+  - Memory DB: `.pytest_tmp\paper-ppt-demo-closure-smoke\agent_artifacts\memory\memory.db`
 - Trace/Eval CLI:
-  - Command: `python -m backend.agent_runtime.eval --project-dir .pytest_tmp\paper-ppt-trace-eval-smoke`
+  - Command: `python -m backend.agent_runtime.eval --project-dir .pytest_tmp\paper-ppt-demo-closure-smoke`
   - Result: `checks=11`, `passed=11`, `warnings=0`, `errors=0`
-  - Report: `.pytest_tmp\paper-ppt-trace-eval-smoke\agent_artifacts\eval\eval_report.md`
+  - Report: `.pytest_tmp\paper-ppt-demo-closure-smoke\agent_artifacts\eval\eval_report.md`
 - Note: smoke and eval commands under `.pytest_tmp` required elevated execution in this Windows sandbox because direct access returned ACL permission errors.
 
 ## Reference Mapping
@@ -204,9 +210,10 @@ The project is ready for module-by-module optimization because:
 3. Memory V1 now has typed storage, deterministic retrieval, history, and bounded prompt injection.
 4. Prompt/Harness V1 now gives external API role calls stable prompt layers, JSON repair metadata, retry policy, and structured failures.
 5. Trace/Eval V1 now records local run traces and deterministic eval reports.
+6. Academic demo closure now provides a single local command that runs workflow selection, multi-agent execution, tool writes, handoff, trace, and eval.
 
-Recommended next module: coordinator/planner, because observability now has a local trace/eval baseline.
+Recommended next module: pick one focused boundary, such as memory quality, tool/MCP expansion, planner routing, or eval depth.
 
 ## Next Step
 
-Pick the next module optimization pass and keep it scoped to one boundary.
+Use `docs/AGENT_ARCHITECTURE.md` and the academic demo CLI as the stable baseline, then optimize one module at a time.
