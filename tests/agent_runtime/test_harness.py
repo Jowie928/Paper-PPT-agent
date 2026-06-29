@@ -112,3 +112,47 @@ async def test_harness_returns_structured_failure_after_invalid_json_retries() -
     assert result.failure is not None
     assert result.failure.stage == "json_parse"
     assert result.failure.raw_payload == "not json"
+
+
+@pytest.mark.asyncio
+async def test_harness_observer_receives_missing_field_retry_metadata() -> None:
+    events = []
+    client = FakeJsonClient([{"summary": "wrong"}, {"markdown": "# OK"}])
+
+    result = await run_role_json_completion(
+        task_id="writing",
+        role=AgentRole.WRITER,
+        prompt="Original prompt.",
+        model="gpt-test",
+        client=client,
+        required_fields=("markdown",),
+        on_attempt=events.append,
+    )
+
+    assert result.ok is True
+    assert events[0]["status"] == "error"
+    assert events[0]["stage"] == "payload_validation"
+    assert events[0]["retry_reason"] == "missing_fields"
+    assert events[0]["missing_fields"] == ["markdown"]
+    assert events[1]["status"] == "complete"
+
+
+@pytest.mark.asyncio
+async def test_harness_observer_receives_invalid_json_metadata() -> None:
+    events = []
+    client = FakeJsonClient([JsonResponseError("invalid JSON", raw_text="not json")])
+
+    result = await run_role_json_completion(
+        task_id="research",
+        role=AgentRole.RESEARCHER,
+        prompt="Original prompt.",
+        model="gpt-test",
+        client=client,
+        retry_policy=RetryPolicy(max_attempts=1),
+        on_attempt=events.append,
+    )
+
+    assert result.ok is False
+    assert events[0]["status"] == "error"
+    assert events[0]["stage"] == "json_parse"
+    assert events[0]["raw_payload"] == "not json"

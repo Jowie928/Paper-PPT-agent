@@ -1,0 +1,106 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from backend.agent_runtime.eval import EvalRunner, main
+from backend.agent_runtime.task import AgentRole
+from backend.agent_runtime.trace import TraceRecorder
+
+
+def _successful_trace(tmp_path: Path) -> TraceRecorder:
+    recorder = TraceRecorder(tmp_path, run_id="run-1", workflow_id="paper_to_ppt")
+    recorder.record_workflow_started(
+        metadata={"agent_team": ["researcher", "storyboarder", "slide_builder", "reviewer"]}
+    )
+    (tmp_path / "exports").mkdir(parents=True)
+    (tmp_path / "exports" / "presentation_agent_mvp.pptx").write_bytes(b"pptx")
+    for task_id, role in (
+        ("research", AgentRole.RESEARCHER),
+        ("storyboard", AgentRole.STORYBOARDER),
+        ("slide-1", AgentRole.SLIDE_BUILDER),
+        ("review-1", AgentRole.REVIEWER),
+    ):
+        recorder.record_role_started(task_id, role)
+        recorder.record_role_complete(task_id, role)
+    recorder.record_artifact("exports/presentation_agent_mvp.pptx", kind="pptx", status="complete")
+    recorder.record_workflow_complete(output_path="exports/presentation_agent_mvp.pptx")
+    recorder.write_summary(status="complete", output_path="exports/presentation_agent_mvp.pptx")
+    return recorder
+
+
+def test_eval_runner_passes_successful_trace(tmp_path: Path) -> None:
+    _successful_trace(tmp_path)
+
+    report = EvalRunner(tmp_path).evaluate()
+
+    assert report.passed is True
+    assert any(check.name == "trace.workflow_completed" for check in report.checks)
+
+
+def test_eval_runner_fails_when_expected_role_missing(tmp_path: Path) -> None:
+    recorder = TraceRecorder(tmp_path, run_id="run-1", workflow_id="paper_to_ppt")
+    recorder.record_workflow_started(
+        metadata={"agent_team": ["researcher", "storyboarder", "slide_builder", "reviewer"]}
+    )
+    recorder.record_role_started("research", AgentRole.RESEARCHER)
+    recorder.record_role_complete("research", AgentRole.RESEARCHER)
+    recorder.write_summary(status="complete")
+
+    report = EvalRunner(tmp_path).evaluate()
+
+    assert report.passed is False
+    assert any(check.name == "trace.expected_roles" and not check.passed for check in report.checks)
+
+
+def test_eval_runner_flags_missing_artifact(tmp_path: Path) -> None:
+    recorder = TraceRecorder(tmp_path, run_id="run-1", workflow_id="paper_to_ppt")
+    recorder.record_artifact("exports/missing.pptx", kind="pptx", status="complete")
+    recorder.write_summary(status="complete", output_path="exports/missing.pptx")
+
+    report = EvalRunner(tmp_path).evaluate()
+
+    assert report.passed is False
+    assert any(check.name == "result.artifact_exists" and not check.passed for check in report.checks)
+
+
+def test_eval_cli_writes_json_and_markdown_reports(tmp_path: Path, capsys) -> None:
+    _successful_trace(tmp_path)
+
+    exit_code = main(["--project-dir", str(tmp_path)])
+
+    assert exit_code == 0
+    report_json = tmp_path / "agent_artifacts" / "eval" / "eval_report.json"
+    report_md = tmp_path / "agent_artifacts" / "eval" / "eval_report.md"
+    assert report_json.exists()
+    assert report_md.exists()
+    assert json.loads(report_json.read_text(encoding="utf-8"))["passed"] is True
+    assert "workflow_id=paper_to_ppt" in capsys.readouterr().out
+
+
+def test_eval_module_cli_runs_without_runtime_warning(tmp_path: Path) -> None:
+    _successful_trace(tmp_path)
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "backend.agent_runtime.eval",
+            "--project-dir",
+            str(tmp_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0
+    assert "RuntimeWarning" not in result.stderr
+
+
+def test_eval_types_are_exported_from_agent_runtime_package() -> None:
+    from backend.agent_runtime import EvalReport as ExportedEvalReport
+    from backend.agent_runtime import EvalRunner as ExportedEvalRunner
+
+    assert ExportedEvalReport.__name__ == "EvalReport"
+    assert ExportedEvalRunner is EvalRunner

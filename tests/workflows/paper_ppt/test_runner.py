@@ -72,6 +72,28 @@ async def test_external_api_role_runner_parses_research_payload(tmp_path: Path) 
 
 
 @pytest.mark.asyncio
+async def test_external_api_role_runner_emits_harness_attempt_events(tmp_path: Path) -> None:
+    store = PaperPPTArtifactStore(tmp_path, run_id="job-1")
+    store.initialize(total_slides=1)
+    client = FakeRoleClient({"findings": [{"id": "f1", "summary": "External API result"}]})
+    attempts = []
+    runner = ExternalApiRoleRunner(
+        store,
+        client=client,
+        model="gpt-test",
+        on_attempt=attempts.append,
+    )
+
+    result = await runner.run(
+        _task(tmp_path, AgentRole.RESEARCHER, ["agent_artifacts/research/findings.json"])
+    )
+
+    assert result.ok is True
+    assert attempts[0]["task_id"] == "researcher-1"
+    assert attempts[0]["status"] == "complete"
+
+
+@pytest.mark.asyncio
 async def test_external_api_role_runner_writes_slide_svg_and_notes(tmp_path: Path) -> None:
     store = PaperPPTArtifactStore(tmp_path, run_id="job-1")
     store.initialize(total_slides=1)

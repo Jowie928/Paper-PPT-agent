@@ -32,6 +32,7 @@ from backend.agent_runtime.tools import (
     ToolResult,
     build_default_tool_registry,
 )
+from backend.agent_runtime.trace import TraceEvent, TraceRecorder, TraceSpan, read_trace_events
 from backend.agent_runtime.workflow import WorkflowDefinition, WorkflowRegistry, WorkflowStep
 
 __all__ = [
@@ -42,6 +43,9 @@ __all__ = [
     "AgentRole",
     "AgentRunContext",
     "AgentTask",
+    "EvalCheck",
+    "EvalReport",
+    "EvalRunner",
     "FileMemoryStore",
     "HandoffSnapshot",
     "HandoffWriter",
@@ -67,6 +71,9 @@ __all__ = [
     "ToolProvider",
     "ToolRegistry",
     "ToolResult",
+    "TraceEvent",
+    "TraceRecorder",
+    "TraceSpan",
     "WorkflowDefinition",
     "WorkflowRegistry",
     "WorkflowStep",
@@ -76,4 +83,21 @@ __all__ = [
     "repair_json_object",
     "role_failure_to_dict",
     "run_role_json_completion",
+    "read_trace_events",
 ]
+
+
+_LAZY_EXPORTS = {
+    "EvalCheck": ("backend.agent_runtime.eval", "EvalCheck"),
+    "EvalReport": ("backend.agent_runtime.eval", "EvalReport"),
+    "EvalRunner": ("backend.agent_runtime.eval", "EvalRunner"),
+}
+
+
+def __getattr__(name: str):
+    if name in _LAZY_EXPORTS:
+        from importlib import import_module
+
+        module_name, attribute_name = _LAZY_EXPORTS[name]
+        return getattr(import_module(module_name), attribute_name)
+    raise AttributeError(f"module 'backend.agent_runtime' has no attribute {name!r}")

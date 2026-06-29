@@ -1,3 +1,4 @@
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -107,4 +108,27 @@ async def test_mvp_orchestrator_records_runtime_memory_and_handoff(tmp_path: Pat
     assert any(
         event.data and event.data.get("workflow_id") == "paper_to_ppt"
         for event in events
+    )
+
+
+@pytest.mark.asyncio
+async def test_paper_ppt_workflow_writes_trace_summary(tmp_path: Path) -> None:
+    events = [
+        event
+        async for event in run_paper_ppt_agent_mvp(
+            DummyRequest(num_pages=1),
+            project_dir=tmp_path,
+            runner_factory=lambda store: FakeRoleRunner(store),
+            export=False,
+        )
+    ]
+
+    summary_path = tmp_path / "agent_artifacts" / "trace" / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+
+    assert events[-1].status == "complete"
+    assert summary["workflow_id"] == "paper_to_ppt"
+    assert summary["status"] == "complete"
+    assert {"researcher", "storyboarder", "slide_builder", "reviewer"} <= set(
+        summary["roles_run"]
     )

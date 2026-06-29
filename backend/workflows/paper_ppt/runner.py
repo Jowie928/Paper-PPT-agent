@@ -35,11 +35,13 @@ class ExternalApiRoleRunner:
         client: RoleModelClient,
         model: str,
         retry_policy: RetryPolicy | None = None,
+        on_attempt: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self.store = store
         self.client = client
         self.model = model
         self.retry_policy = retry_policy or RetryPolicy()
+        self.on_attempt = on_attempt
 
     async def run(self, task: AgentTask) -> AgentResult:
         if task.role not in _SUPPORTED_PAPER_ROLES:
@@ -61,6 +63,7 @@ class ExternalApiRoleRunner:
             client=self.client,
             retry_policy=self.retry_policy,
             required_fields=_required_fields(task.role),
+            on_attempt=self.on_attempt,
         )
         if not completion.ok:
             return _failure_result(task, completion.failure)

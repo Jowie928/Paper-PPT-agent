@@ -12,6 +12,7 @@ from backend.agent_runtime.memory import FileMemoryStore, SQLiteMemoryService
 from backend.agent_runtime.prompts import PromptSection, build_prompt
 from backend.agent_runtime.task import AgentRole, AgentTask
 from backend.agent_runtime.tool_provider import LocalToolProvider
+from backend.agent_runtime.trace import TraceRecorder
 from backend.config import settings
 from backend.generator.project_manager import get_notes, get_svg_files, init_project
 from backend.generator.svg_finalize import finalize_project
@@ -52,6 +53,21 @@ async def run_paper_ppt_agent_mvp(
     store = PaperPPTArtifactStore(project_path, run_id=run_id)
     store.initialize(total_slides=total_slides)
     coordinator_decision = _select_workflow(request)
+    trace = TraceRecorder(
+        project_path,
+        run_id=run_id,
+        workflow_id=coordinator_decision.workflow.workflow_id,
+    )
+    trace.record_workflow_started(
+        metadata={
+            "workflow_name": coordinator_decision.workflow.display_name,
+            "agent_team": list(coordinator_decision.agent_team),
+            "coordinator_reason": coordinator_decision.reason,
+            "project_dir": str(project_path),
+            "source_type": getattr(request, "source_type", None),
+            "total_slides": total_slides,
+        }
+    )
     memory = FileMemoryStore(project_path)
     typed_memory = SQLiteMemoryService(project_path)
     tool_provider = LocalToolProvider()
@@ -72,7 +88,7 @@ async def run_paper_ppt_agent_mvp(
             "target_slides": total_slides,
         },
     )
-    runner = runner_factory(store) if runner_factory else _build_external_runner(request, store)
+    runner = runner_factory(store) if runner_factory else _build_external_runner(request, store, trace)
 
     yield PaperPPTProgressEvent(
         "agent",
@@ -110,9 +126,26 @@ async def run_paper_ppt_agent_mvp(
         ["agent_artifacts/research/findings.json"],
         metadata={"tools": _tool_names(tool_provider, AgentRole.RESEARCHER)},
     )
+    trace.record_role_started(
+        research_task.task_id,
+        research_task.role,
+        expected_outputs=research_task.expected_outputs,
+        metadata=research_task.metadata,
+    )
     result = await runner.run(research_task)
-    _raise_if_failed(result)
+    _raise_if_failed(result, trace=trace, task=research_task)
+    trace.record_role_complete(
+        research_task.task_id,
+        research_task.role,
+        artifact_paths=research_task.expected_outputs,
+        attempts=_result_attempts(result),
+    )
     findings = store.validate_research()
+    trace.record_artifact(
+        "agent_artifacts/research/findings.json",
+        kind="json",
+        message="Research artifact validated.",
+    )
     yield PaperPPTProgressEvent(
         "agent",
         "complete",
@@ -121,9 +154,15 @@ async def run_paper_ppt_agent_mvp(
         data={"phase": "research", "findings": len(findings)},
     )
     memory.merge("run", {"completed_steps": ["research"]})
-    _write_handoff(
+    handoff_path = _write_handoff(
         project_path,
         coordinator_decision,
+        completed_steps=("research",),
+        artifact_paths=("agent_artifacts/research/findings.json",),
+        next_step="Run planning agent.",
+    )
+    trace.record_handoff(
+        _relative_path(project_path, handoff_path),
         completed_steps=("research",),
         artifact_paths=("agent_artifacts/research/findings.json",),
         next_step="Run planning agent.",
@@ -150,9 +189,31 @@ async def run_paper_ppt_agent_mvp(
             "tools": _tool_names(tool_provider, AgentRole.STORYBOARDER),
         },
     )
+    trace.record_role_started(
+        storyboard_task.task_id,
+        storyboard_task.role,
+        expected_outputs=storyboard_task.expected_outputs,
+        metadata=storyboard_task.metadata,
+    )
     result = await runner.run(storyboard_task)
-    _raise_if_failed(result)
+    _raise_if_failed(result, trace=trace, task=storyboard_task)
+    trace.record_role_complete(
+        storyboard_task.task_id,
+        storyboard_task.role,
+        artifact_paths=storyboard_task.expected_outputs,
+        attempts=_result_attempts(result),
+    )
     slides = store.validate_storyboard(expected_slides=total_slides)
+    trace.record_artifact(
+        "agent_artifacts/storyboard/deck_plan.json",
+        kind="json",
+        message="Storyboard deck plan validated.",
+    )
+    trace.record_artifact(
+        "agent_artifacts/storyboard/slide_specs.json",
+        kind="json",
+        message="Storyboard slide specs validated.",
+    )
     yield PaperPPTProgressEvent(
         "agent",
         "complete",
@@ -161,9 +222,19 @@ async def run_paper_ppt_agent_mvp(
         data={"phase": "storyboard", "total_slides": len(slides)},
     )
     memory.merge("run", {"completed_steps": ["research", "planning"]})
-    _write_handoff(
+    handoff_path = _write_handoff(
         project_path,
         coordinator_decision,
+        completed_steps=("research", "planning"),
+        artifact_paths=(
+            "agent_artifacts/research/findings.json",
+            "agent_artifacts/storyboard/deck_plan.json",
+            "agent_artifacts/storyboard/slide_specs.json",
+        ),
+        next_step="Build slide SVGs.",
+    )
+    trace.record_handoff(
+        _relative_path(project_path, handoff_path),
         completed_steps=("research", "planning"),
         artifact_paths=(
             "agent_artifacts/research/findings.json",
@@ -190,9 +261,26 @@ async def run_paper_ppt_agent_mvp(
             [f"svg_output/slide_{slide_id:03d}.svg"],
             metadata={**slide, "tools": _tool_names(tool_provider, AgentRole.SLIDE_BUILDER)},
         )
+        trace.record_role_started(
+            task.task_id,
+            task.role,
+            expected_outputs=task.expected_outputs,
+            metadata=task.metadata,
+        )
         result = await runner.run(task)
-        _raise_if_failed(result)
+        _raise_if_failed(result, trace=trace, task=task)
+        trace.record_role_complete(
+            task.task_id,
+            task.role,
+            artifact_paths=task.expected_outputs,
+            attempts=_result_attempts(result),
+        )
         store.validate_slide_svg(slide_id)
+        trace.record_artifact(
+            f"svg_output/slide_{slide_id:03d}.svg",
+            kind="svg",
+            message=f"Slide {slide_id} SVG validated.",
+        )
         yield PaperPPTProgressEvent(
             "agent",
             "progress",
@@ -229,9 +317,26 @@ async def run_paper_ppt_agent_mvp(
                 "tools": _tool_names(tool_provider, AgentRole.REVIEWER),
             },
         )
+        trace.record_role_started(
+            task.task_id,
+            task.role,
+            expected_outputs=task.expected_outputs,
+            metadata=task.metadata,
+        )
         result = await runner.run(task)
-        _raise_if_failed(result)
+        _raise_if_failed(result, trace=trace, task=task)
+        trace.record_role_complete(
+            task.task_id,
+            task.role,
+            artifact_paths=task.expected_outputs,
+            attempts=_result_attempts(result),
+        )
         store.validate_review(slide_id)
+        trace.record_artifact(
+            f"agent_artifacts/reviews/slide_{slide_id:03d}_round_0.json",
+            kind="json",
+            message=f"Slide {slide_id} review validated.",
+        )
         yield PaperPPTProgressEvent(
             "agent",
             "progress",
@@ -250,7 +355,7 @@ async def run_paper_ppt_agent_mvp(
         "run",
         {"completed_steps": ["research", "planning", "slide_build", "review"]},
     )
-    _write_handoff(
+    handoff_path = _write_handoff(
         project_path,
         coordinator_decision,
         completed_steps=("research", "planning", "slide_build", "review"),
@@ -263,8 +368,25 @@ async def run_paper_ppt_agent_mvp(
         ),
         next_step="Export the deck.",
     )
+    trace.record_handoff(
+        _relative_path(project_path, handoff_path),
+        completed_steps=("research", "planning", "slide_build", "review"),
+        artifact_paths=(
+            "agent_artifacts/research/findings.json",
+            "agent_artifacts/storyboard/deck_plan.json",
+            "agent_artifacts/storyboard/slide_specs.json",
+            "svg_output",
+            "agent_artifacts/reviews",
+        ),
+        next_step="Export the deck.",
+    )
 
     if not export:
+        trace.record_workflow_complete(
+            message="Paper-PPT agent workflow completed without PPTX export.",
+            metadata={"export": False},
+        )
+        trace.write_summary(status="complete", metadata={"export": False})
         yield PaperPPTProgressEvent(
             "export",
             "complete",
@@ -274,9 +396,15 @@ async def run_paper_ppt_agent_mvp(
         )
         return
 
+    trace.record_export("started", message="Finalizing SVGs.", metadata={"phase": "postprocess"})
     yield PaperPPTProgressEvent("postprocess", "started", "Finalizing SVGs.", 0.82)
     async with heavy_stage_slot():
         stats = await aoffload(finalize_project, project_path)
+    trace.record_export(
+        "complete",
+        message="SVG finalization completed.",
+        metadata={"phase": "postprocess", "stats": stats},
+    )
     yield PaperPPTProgressEvent(
         "postprocess",
         "complete",
@@ -284,6 +412,7 @@ async def run_paper_ppt_agent_mvp(
         0.90,
     )
 
+    trace.record_export("started", message="Exporting PowerPoint.", metadata={"phase": "export"})
     yield PaperPPTProgressEvent("export", "started", "Exporting PowerPoint.", 0.92)
     svg_files = get_svg_files(project_path, source="final")
     notes = get_notes(project_path, svg_files)
@@ -296,6 +425,14 @@ async def run_paper_ppt_agent_mvp(
             getattr(request, "canvas_format", "ppt169"),
             notes,
         )
+    output_relative = _relative_path(project_path, output_path)
+    trace.record_export(
+        "complete",
+        output_path=output_relative,
+        message="PowerPoint export completed.",
+        metadata={"phase": "export"},
+    )
+    trace.record_artifact(output_relative, kind="pptx", message="PPTX export exists.")
     yield PaperPPTProgressEvent(
         "export",
         "complete",
@@ -332,7 +469,7 @@ async def run_paper_ppt_agent_mvp(
             "output_path": str(output_path),
         },
     )
-    _write_handoff(
+    handoff_path = _write_handoff(
         project_path,
         coordinator_decision,
         completed_steps=("research", "planning", "slide_build", "review", "export"),
@@ -346,6 +483,21 @@ async def run_paper_ppt_agent_mvp(
         ),
         next_step="Review the generated PPTX or start another academic workflow.",
     )
+    trace.record_handoff(
+        _relative_path(project_path, handoff_path),
+        completed_steps=("research", "planning", "slide_build", "review", "export"),
+        artifact_paths=(
+            "agent_artifacts/research/findings.json",
+            "agent_artifacts/storyboard/deck_plan.json",
+            "agent_artifacts/storyboard/slide_specs.json",
+            "svg_output",
+            "agent_artifacts/reviews",
+            output_relative,
+        ),
+        next_step="Review the generated PPTX or start another academic workflow.",
+    )
+    trace.record_workflow_complete(output_path=output_relative, metadata={"export": True})
+    trace.write_summary(status="complete", output_path=output_relative, metadata={"export": True})
 
 
 def _prepare_project_dir(request: Any, project_dir: str | Path | None) -> Path:
@@ -399,7 +551,11 @@ def _write_handoff(
     )
 
 
-def _build_external_runner(request: Any, store: PaperPPTArtifactStore) -> ExternalApiRoleRunner:
+def _build_external_runner(
+    request: Any,
+    store: PaperPPTArtifactStore,
+    trace: TraceRecorder,
+) -> ExternalApiRoleRunner:
     provider_name = str(getattr(request, "provider", None) or "openai")
     api_key = str(getattr(request, "api_key", None) or "")
     model = str(getattr(request, "model", None) or "")
@@ -421,6 +577,7 @@ def _build_external_runner(request: Any, store: PaperPPTArtifactStore) -> Extern
         store,
         client=ProviderRoleModelClient(provider),
         model=model,
+        on_attempt=trace.record_harness_attempt,
     )
 
 
@@ -547,6 +704,42 @@ def _source_block(source_context: dict[str, str]) -> str:
     return f"# {title}\n\n## Abstract\n{abstract}\n\n## Parsed Paper\n{markdown}"
 
 
-def _raise_if_failed(result: Any) -> None:
+def _raise_if_failed(
+    result: Any,
+    *,
+    trace: TraceRecorder | None = None,
+    task: AgentTask | None = None,
+) -> None:
     if not getattr(result, "ok", False):
+        failure = None
+        data = getattr(result, "data", None)
+        if isinstance(data, dict) and isinstance(data.get("failure"), dict):
+            failure = data["failure"]
+        if trace is not None and task is not None:
+            message = str(getattr(result, "error", None) or "Agent role failed.")
+            trace.record_role_error(
+                task.task_id,
+                task.role,
+                message=message,
+                failure=failure,
+            )
+            trace.record_workflow_error(message=message, failure=failure)
+            trace.write_summary(status="error", metadata={"failed_task_id": task.task_id})
         raise RuntimeError(str(getattr(result, "error", None) or "Agent role failed."))
+
+
+def _result_attempts(result: Any) -> int:
+    data = getattr(result, "data", None)
+    if not isinstance(data, dict):
+        return 1
+    return max(1, int(data.get("attempts") or 1))
+
+
+def _relative_path(project_dir: Path, path: str | Path) -> str:
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        return str(candidate).replace("\\", "/")
+    try:
+        return str(candidate.resolve().relative_to(project_dir.resolve())).replace("\\", "/")
+    except ValueError:
+        return str(candidate)

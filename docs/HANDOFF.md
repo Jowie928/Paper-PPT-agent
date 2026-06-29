@@ -34,6 +34,8 @@ Build a small runnable academic multi-agent system from clean `origin/main`, usi
 - Permission boundary: `backend/agent_runtime/permissions.py`
 - Prompt builder: `backend/agent_runtime/prompts.py`
 - Role execution harness: `backend/agent_runtime/harness.py`
+- Trace recorder: `backend/agent_runtime/trace.py`
+- Eval runner: `backend/agent_runtime/eval.py`
 - Handoff writer: `backend/agent_runtime/handoff.py`
 - Academic coordinator: `backend/academic/coordinator.py`
 - Academic text workflow runner: `backend/academic/runner.py`
@@ -112,6 +114,33 @@ Build a small runnable academic multi-agent system from clean `origin/main`, usi
   - trace database
   - telemetry dashboard
 
+## Trace and Eval V1
+
+- Reference shape:
+  - Anthropic agent evals: evaluate task path, transcript/trace, outcome, and grader separately.
+  - TraceRoot: keep a timeline of agent actions, LLM/harness attempts, tool usage, artifacts, and failures.
+- Runtime types:
+  - `TraceEvent`: stable JSON-serializable run event.
+  - `TraceRecorder`: writes `agent_artifacts/trace/events.jsonl` and `agent_artifacts/trace/summary.json`.
+  - `EvalCheck`: deterministic eval check with severity, pass/fail, message, and metadata.
+  - `EvalReport`: run-level report written as JSON and Markdown.
+  - `EvalRunner`: reads trace/artifacts and evaluates path quality, result quality, and structured failure behavior.
+- Runtime use:
+  - Paper-PPT and academic workflows record workflow, role, artifact, handoff, export, and harness-attempt traces.
+  - External API role runners expose `on_attempt` so harness retry metadata can be traced without coupling harness to file IO.
+  - Eval CLI reads an existing project directory and does not call the network.
+- Interview explanation:
+  - The trace/eval layer treats an agent run as both a final artifact and an execution path.
+  - Trace records workflow, role, harness attempt, artifact, handoff, and export events into local JSONL.
+  - Eval reads trace and artifacts in three layers: path quality, result quality, and robustness behavior.
+- Deferred intentionally:
+  - dashboard UI
+  - OpenTelemetry
+  - database-backed trace search
+  - online alerting
+  - LLM-as-judge by default
+  - self-healing or automatic repair
+
 ## Smoke Commands
 
 Fake Paper-PPT export:
@@ -135,15 +164,26 @@ Focused test set:
 python -m pytest tests/agent_runtime tests/academic tests/workflows/paper_ppt tests/api/test_agent_mvp_dispatch.py -q --basetemp=.pytest_tmp
 ```
 
+Trace/Eval report for an existing project:
+
+```powershell
+python -m backend.agent_runtime.eval --project-dir .pytest_tmp\paper-ppt-trace-eval-smoke
+```
+
 ## Latest Verification
 
 - `python -m pytest tests/agent_runtime tests/academic tests/workflows/paper_ppt tests/api/test_agent_mvp_dispatch.py -q --basetemp=.pytest_tmp`
-- Result: `83 passed`.
+- Result: `100 passed`.
 - Paper-PPT fake smoke:
-  - Command: `python scripts/run_paper_ppt_agent_smoke.py --fake --num-pages 1 --project-dir .pytest_tmp\paper-ppt-tools-smoke`
-  - Result: exported `.pytest_tmp\paper-ppt-tools-smoke\exports\presentation_agent_mvp.pptx`
-  - Memory DB: `.pytest_tmp\paper-ppt-tools-smoke\agent_artifacts\memory\memory.db`
-- Note: the first smoke attempt under `.pytest_tmp` hit Windows ACL `PermissionError`; the elevated rerun completed successfully.
+  - Command: `python scripts\run_paper_ppt_agent_smoke.py --fake --num-pages 1 --project-dir .pytest_tmp\paper-ppt-trace-eval-smoke`
+  - Result: exported `.pytest_tmp\paper-ppt-trace-eval-smoke\exports\presentation_agent_mvp.pptx`
+  - Trace summary: `.pytest_tmp\paper-ppt-trace-eval-smoke\agent_artifacts\trace\summary.json`
+  - Memory DB: `.pytest_tmp\paper-ppt-trace-eval-smoke\agent_artifacts\memory\memory.db`
+- Trace/Eval CLI:
+  - Command: `python -m backend.agent_runtime.eval --project-dir .pytest_tmp\paper-ppt-trace-eval-smoke`
+  - Result: `checks=11`, `passed=11`, `warnings=0`, `errors=0`
+  - Report: `.pytest_tmp\paper-ppt-trace-eval-smoke\agent_artifacts\eval\eval_report.md`
+- Note: smoke and eval commands under `.pytest_tmp` required elevated execution in this Windows sandbox because direct access returned ACL permission errors.
 
 ## Reference Mapping
 
@@ -157,8 +197,9 @@ The project is ready for module-by-module optimization because:
 2. More than one academic workflow runs through the same runtime boundary.
 3. Memory V1 now has typed storage, deterministic retrieval, history, and bounded prompt injection.
 4. Prompt/Harness V1 now gives external API role calls stable prompt layers, JSON repair metadata, retry policy, and structured failures.
+5. Trace/Eval V1 now records local run traces and deterministic eval reports.
 
-Recommended next module: coordinator/planner or trace/evaluation, depending on whether the next interview story should emphasize routing intelligence or observability.
+Recommended next module: coordinator/planner, because observability now has a local trace/eval baseline.
 
 ## Next Step
 

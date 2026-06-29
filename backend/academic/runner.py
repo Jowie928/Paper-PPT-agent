@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -21,6 +21,7 @@ from backend.agent_runtime.memory_context import MemoryContextBuilder
 from backend.agent_runtime.prompts import PromptSection, build_prompt
 from backend.agent_runtime.task import AgentResult, AgentRole, AgentTask
 from backend.agent_runtime.tool_provider import LocalToolProvider
+from backend.agent_runtime.trace import TraceRecorder
 from backend.config import settings
 from backend.runtime.resource_gates import heavy_stage_slot
 
@@ -59,10 +60,12 @@ class ExternalApiAcademicRoleRunner:
         client: ProviderRoleModelClient,
         model: str,
         retry_policy: RetryPolicy | None = None,
+        on_attempt: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self.client = client
         self.model = model
         self.retry_policy = retry_policy or RetryPolicy()
+        self.on_attempt = on_attempt
 
     async def run(self, task: AgentTask) -> AgentResult:
         completion = await run_role_json_completion(
@@ -73,6 +76,7 @@ class ExternalApiAcademicRoleRunner:
             client=self.client,
             retry_policy=self.retry_policy,
             required_fields=("markdown",),
+            on_attempt=self.on_attempt,
         )
         if not completion.ok:
             return _failure_result(task, completion.failure)
@@ -127,11 +131,20 @@ async def run_academic_workflow(
     decision = _select_workflow(request)
     if decision.workflow.workflow_id not in ACADEMIC_TEXT_WORKFLOWS:
         raise ValueError(f"Academic text runner does not support workflow: {decision.workflow.workflow_id}")
+    trace = TraceRecorder(project_path, run_id=run_id, workflow_id=decision.workflow.workflow_id)
+    trace.record_workflow_started(
+        metadata={
+            "workflow_name": decision.workflow.display_name,
+            "agent_team": list(decision.agent_team),
+            "coordinator_reason": decision.reason,
+            "project_dir": str(project_path),
+        }
+    )
 
     memory = FileMemoryStore(project_path)
     typed_memory = SQLiteMemoryService(project_path)
     tool_provider = LocalToolProvider()
-    role_runner = runner or _build_external_runner(request)
+    role_runner = runner or _build_external_runner(request, trace)
     memory.write(
         "run",
         {
@@ -207,19 +220,46 @@ async def run_academic_workflow(
                 "tools": _tool_names(tool_provider, agent.role),
             },
         )
+        trace.record_role_started(
+            task.task_id,
+            task.role,
+            expected_outputs=task.expected_outputs,
+            metadata=task.metadata,
+        )
         result = await role_runner.run(task)
-        _raise_if_failed(result)
+        _raise_if_failed(result, trace=trace, task=task)
         markdown = _result_markdown(result)
         output_path = project_path / relative_output
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(markdown.rstrip() + "\n", encoding="utf-8")
+        trace.record_role_complete(
+            task.task_id,
+            task.role,
+            artifact_paths=task.expected_outputs,
+            attempts=_result_attempts(result),
+        )
+        trace.record_artifact(
+            relative_output,
+            kind="markdown",
+            message=f"{agent.display_name} Markdown artifact written.",
+        )
         completed_steps.append(step.step_id)
         artifact_paths.append(relative_output)
         previous_outputs.append((step.step_id, markdown))
         memory.merge("run", {"completed_steps": completed_steps})
-        _write_handoff(
+        handoff_path = _write_handoff(
             project_path,
             decision,
+            completed_steps=tuple(completed_steps),
+            artifact_paths=tuple(artifact_paths),
+            next_step=(
+                "Continue the selected academic workflow."
+                if index < step_count
+                else "Review the generated Markdown artifact or start a module optimization pass."
+            ),
+        )
+        trace.record_handoff(
+            _relative_path(project_path, handoff_path),
             completed_steps=tuple(completed_steps),
             artifact_paths=tuple(artifact_paths),
             next_step=(
@@ -264,6 +304,8 @@ async def run_academic_workflow(
             "output_path": str(project_path / final_output),
         },
     )
+    trace.record_workflow_complete(output_path=final_output)
+    trace.write_summary(status="complete", output_path=final_output)
     yield AcademicProgressEvent(
         "export",
         "complete",
@@ -306,7 +348,7 @@ def _select_workflow(request: Any) -> CoordinatorDecision:
     return AcademicCoordinator().select_workflow(intent, workflow_id=workflow_id)
 
 
-def _build_external_runner(request: Any) -> ExternalApiAcademicRoleRunner:
+def _build_external_runner(request: Any, trace: TraceRecorder) -> ExternalApiAcademicRoleRunner:
     provider_name = str(getattr(request, "provider", None) or "openai")
     api_key = str(getattr(request, "api_key", None) or "")
     model = str(getattr(request, "model", None) or "")
@@ -327,6 +369,7 @@ def _build_external_runner(request: Any) -> ExternalApiAcademicRoleRunner:
     return ExternalApiAcademicRoleRunner(
         client=ProviderRoleModelClient(provider),
         model=model,
+        on_attempt=trace.record_harness_attempt,
     )
 
 
@@ -481,9 +524,34 @@ def _result_markdown(result: AgentResult) -> str:
     return markdown
 
 
-def _raise_if_failed(result: AgentResult) -> None:
+def _raise_if_failed(
+    result: AgentResult,
+    *,
+    trace: TraceRecorder | None = None,
+    task: AgentTask | None = None,
+) -> None:
     if not result.ok:
+        failure = result.data.get("failure") if isinstance(result.data.get("failure"), dict) else None
+        if trace is not None and task is not None:
+            message = result.error or "Academic role failed."
+            trace.record_role_error(task.task_id, task.role, message=message, failure=failure)
+            trace.record_workflow_error(message=message, failure=failure)
+            trace.write_summary(status="error", metadata={"failed_task_id": task.task_id})
         raise RuntimeError(result.error or "Academic role failed.")
+
+
+def _result_attempts(result: AgentResult) -> int:
+    return max(1, int(result.data.get("attempts") or 1))
+
+
+def _relative_path(project_dir: Path, path: str | Path) -> str:
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        return str(candidate).replace("\\", "/")
+    try:
+        return str(candidate.resolve().relative_to(project_dir.resolve())).replace("\\", "/")
+    except ValueError:
+        return str(candidate)
 
 
 def _source_block(source_context: dict[str, str]) -> str:

@@ -64,6 +64,23 @@ async def test_external_academic_runner_retries_missing_markdown_once(tmp_path: 
 
 
 @pytest.mark.asyncio
+async def test_external_academic_runner_emits_harness_attempt_events(tmp_path: Path) -> None:
+    attempts = []
+    client = FakeAcademicClient([{"markdown": "# OK"}])
+    runner = ExternalApiAcademicRoleRunner(
+        client=client,
+        model="gpt-test",
+        on_attempt=attempts.append,
+    )
+
+    result = await runner.run(_task(tmp_path))
+
+    assert result.ok is True
+    assert attempts[0]["task_id"] == "writing"
+    assert attempts[0]["status"] == "complete"
+
+
+@pytest.mark.asyncio
 async def test_external_academic_runner_returns_structured_failure_for_missing_markdown(
     tmp_path: Path,
 ) -> None:
@@ -105,6 +122,29 @@ async def test_summary_workflow_runs_through_academic_runtime(tmp_path: Path) ->
     assert output_path.read_text(encoding="utf-8").startswith("# Paper Summary")
     assert json.loads(memory_path.read_text(encoding="utf-8"))["workflow_id"] == "paper_summary"
     assert "paper_summary" in handoff_path.read_text(encoding="utf-8")
+
+
+@pytest.mark.asyncio
+async def test_academic_workflow_writes_trace_summary(tmp_path: Path) -> None:
+    request = _request("paper_summary", "Summarize this paper.")
+
+    events = [
+        event
+        async for event in run_academic_workflow(
+            request,
+            project_dir=tmp_path,
+            runner=FakeAcademicRoleRunner(),
+        )
+    ]
+
+    summary = json.loads(
+        (tmp_path / "agent_artifacts" / "trace" / "summary.json").read_text(encoding="utf-8")
+    )
+
+    assert events[-1].status == "complete"
+    assert summary["workflow_id"] == "paper_summary"
+    assert summary["status"] == "complete"
+    assert "researcher" in summary["roles_run"]
 
 
 @pytest.mark.asyncio
