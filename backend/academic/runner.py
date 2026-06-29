@@ -132,12 +132,14 @@ async def run_academic_workflow(
     if decision.workflow.workflow_id not in ACADEMIC_TEXT_WORKFLOWS:
         raise ValueError(f"Academic text runner does not support workflow: {decision.workflow.workflow_id}")
     trace = TraceRecorder(project_path, run_id=run_id, workflow_id=decision.workflow.workflow_id)
+    planner_metadata = decision.planner.trace_metadata() if decision.planner is not None else {}
     trace.record_workflow_started(
         metadata={
             "workflow_name": decision.workflow.display_name,
             "agent_team": list(decision.agent_team),
             "coordinator_reason": decision.reason,
             "project_dir": str(project_path),
+            **planner_metadata,
         }
     )
 
@@ -345,7 +347,13 @@ def _select_workflow(request: Any) -> CoordinatorDecision:
         if configured:
             workflow_id = str(configured)
     intent = str(getattr(request, "instruction", None) or "")
-    return AcademicCoordinator().select_workflow(intent, workflow_id=workflow_id)
+    source_type = getattr(request, "source_type", None)
+    return AcademicCoordinator().select_workflow(
+        intent,
+        workflow_id=workflow_id,
+        source_type=str(source_type) if source_type else None,
+        has_source=bool(getattr(request, "file_path", None)),
+    )
 
 
 def _build_external_runner(request: Any, trace: TraceRecorder) -> ExternalApiAcademicRoleRunner:

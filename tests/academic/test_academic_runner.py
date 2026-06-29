@@ -177,3 +177,32 @@ async def test_other_academic_workflows_write_markdown_artifacts(
     assert events[-1].status == "complete"
     assert events[-1].data["workflow_id"] == workflow_id
     assert output_path.read_text(encoding="utf-8").startswith(heading)
+
+
+@pytest.mark.asyncio
+async def test_academic_workflow_trace_includes_planner_metadata(tmp_path: Path) -> None:
+    request = _request("paper_summary", "Summarize this paper.")
+
+    events = [
+        event
+        async for event in run_academic_workflow(
+            request,
+            project_dir=tmp_path,
+            runner=FakeAcademicRoleRunner(),
+        )
+    ]
+
+    rows = [
+        json.loads(line)
+        for line in (tmp_path / "agent_artifacts" / "trace" / "events.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    workflow_start = next(
+        row for row in rows if row["event_type"] == "workflow" and row["status"] == "started"
+    )
+
+    assert events[-1].status == "complete"
+    assert workflow_start["metadata"]["planner_confidence"] == 1.0
+    assert workflow_start["metadata"]["planner_reason"] == "Selected explicit workflow 'paper_summary'."
+    assert workflow_start["metadata"]["planner_candidate_scores"]
