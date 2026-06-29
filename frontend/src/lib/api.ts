@@ -1,4 +1,5 @@
 import type {
+  AgentRunReport,
   CancelJobResponse,
   DeckCheckResult,
   DeckImageAsset,
@@ -543,6 +544,17 @@ export async function fetchProjectPreview(
     `/api/preview-project?${params.toString()}`,
     options.signal ? { signal: options.signal } : undefined,
   );
+}
+
+export async function fetchAgentRunReport(params: { projectDir?: string | null; jobId?: string | null }): Promise<AgentRunReport> {
+  if (params.jobId) {
+    return request<AgentRunReport>(`/api/agent-runs/report/${encodeURIComponent(params.jobId)}`);
+  }
+  if (!params.projectDir) {
+    throw new ApiError("Agent run project directory is required.", 400);
+  }
+  const query = new URLSearchParams({ project_dir: params.projectDir });
+  return request<AgentRunReport>(`/api/agent-runs/report?${query.toString()}`);
 }
 
 export async function updatePreviewSlide(jobId: string, slideIndex: number, content: string, document?: SlideDocument, notes?: string): Promise<PreviewSlide> {

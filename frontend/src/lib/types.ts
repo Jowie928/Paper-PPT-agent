@@ -476,6 +476,81 @@ export interface TemplateAgentUsage {
   model_usage?: Record<string, Record<string, number | string>> | null;
 }
 
+export interface AgentRunArtifact {
+  path: string;
+  kind: string;
+  exists: boolean;
+  size_bytes: number;
+  source: string;
+}
+
+export interface AgentRunTimelineItem {
+  event_type: string;
+  status: string;
+  task_id?: string | null;
+  role?: string | null;
+  stage?: string | null;
+  message: string;
+  artifact_paths: string[];
+  failure?: Record<string, unknown> | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AgentRunToolCall {
+  tool_name: string;
+  status: string;
+  task_id?: string | null;
+  role?: string | null;
+  permission_decision: string;
+  provider: string;
+  artifact_paths: string[];
+  failure?: Record<string, unknown> | null;
+}
+
+export interface AgentRunPlannerSummary {
+  intent: string;
+  confidence?: number | null;
+  reason: string;
+  candidate_scores: Array<Record<string, unknown>>;
+}
+
+export interface AgentRunEvalSummary {
+  available: boolean;
+  passed?: boolean | null;
+  total_checks: number;
+  passed_checks: number;
+  warnings: number;
+  errors: number;
+  checks: Array<{
+    name?: string;
+    passed?: boolean;
+    severity?: string;
+    message?: string;
+    metadata?: Record<string, unknown>;
+  }>;
+}
+
+export interface AgentRunReport {
+  project_dir: string;
+  run_id: string;
+  workflow_id: string;
+  status: string;
+  passed?: boolean | null;
+  output_path?: string | null;
+  summary: Record<string, unknown>;
+  planner: AgentRunPlannerSummary;
+  timeline: AgentRunTimelineItem[];
+  tools: AgentRunToolCall[];
+  artifacts: AgentRunArtifact[];
+  eval: AgentRunEvalSummary;
+  handoff: {
+    path: string;
+    exists: boolean;
+  };
+  diagnosis: string[];
+}
+
 export interface GenerateResponse {
   job_id: string;
   status: string;
