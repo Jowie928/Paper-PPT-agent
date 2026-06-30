@@ -145,6 +145,10 @@ async def test_academic_workflow_handoff_records_future_work(tmp_path: Path) -> 
     assert "## Future Work" in handoff_text
     assert "Role-level resume" in handoff_text
     assert "step-level recovery/replan" in handoff_text
+    assert "LLM-assisted hybrid intent router" in handoff_text
+    assert "Controlled parallel slide build/review" in handoff_text
+    assert "Evaluator-optimizer loop" in handoff_text
+    assert handoff_text.count("Worth introducing when") >= 9
 
 
 @pytest.mark.asyncio

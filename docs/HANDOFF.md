@@ -212,7 +212,17 @@ The project is ready for module-by-module optimization because:
 5. Trace/Eval V1 now records local run traces and deterministic eval reports.
 6. Academic demo closure now provides a single local command that runs workflow selection, multi-agent execution, tool writes, handoff, trace, and eval.
 
-Recommended next module: pick one focused boundary, such as memory quality, tool/MCP expansion, planner routing, step-level recovery/replan after structured failures, or eval depth.
+Future work should stay gated by observed need:
+
+- Role-level resume/rerun from a failed agent step: introduce when users need to continue failed runs instead of restarting the whole workflow.
+- Planner-backed step-level recovery/replan after structured role or tool failures: introduce when traces show recoverable failures that need a retry/review/abort decision.
+- LLM-assisted hybrid intent router constrained to registered workflows: introduce when users often omit explicit workflow selection and deterministic routing is low-confidence or ambiguous.
+- Controlled parallel slide build/review with concurrency limits: introduce when real Paper-PPT runs spend most wall time on independent per-slide generation or review.
+- Evaluator-optimizer loop for one-pass academic revision or slide repair: introduce when reviewer/eval issues are frequent enough that a bounded revise pass improves output quality.
+- Real MCP tool provider integration for paper search, citation, and file tools: introduce when local tools are insufficient and permission boundaries are stable.
+- Stronger citation checks against retrieved source spans: introduce when source-level grounding becomes an acceptance criterion beyond demos.
+- Optional vector/embedding memory: introduce when cross-run retrieval shows useful reuse that deterministic token overlap cannot find.
+- Dedicated run history/manager UI: introduce when users need to browse, compare, or resume many saved runs rather than inspect one result at a time.
 
 ## Next Step
 

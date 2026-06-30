@@ -29,12 +29,24 @@ from backend.runtime.resource_gates import heavy_stage_slot
 
 ACADEMIC_TEXT_WORKFLOWS = frozenset({"paper_summary", "literature_review", "paper_qa"})
 ACADEMIC_FUTURE_WORK = (
-    "Role-level resume/rerun from a failed agent step.",
-    "Planner-backed step-level recovery/replan after structured role or tool failures.",
-    "Real MCP tool provider integration for paper search, citation, and file tools.",
-    "Stronger citation checks that validate generated claims against retrieved source spans.",
-    "Optional vector/embedding memory once cross-run retrieval is needed.",
-    "Dedicated run history/manager UI if users need to browse many saved runs.",
+    "Role-level resume/rerun from a failed agent step. Worth introducing when users need "
+    "to continue failed runs instead of restarting the whole workflow.",
+    "Planner-backed step-level recovery/replan after structured role or tool failures. "
+    "Worth introducing when traces show recoverable failures that need a retry/review/abort decision.",
+    "LLM-assisted hybrid intent router constrained to registered workflows. Worth introducing when "
+    "users often omit explicit workflow selection and deterministic routing is low-confidence or ambiguous.",
+    "Controlled parallel slide build/review with concurrency limits. Worth introducing when real "
+    "Paper-PPT runs spend most wall time on independent per-slide generation or review.",
+    "Evaluator-optimizer loop for one-pass academic revision or slide repair. Worth introducing when "
+    "reviewer/eval issues are frequent enough that a bounded revise pass improves output quality.",
+    "Real MCP tool provider integration for paper search, citation, and file tools. Worth introducing "
+    "when local tools are insufficient and permission boundaries are stable.",
+    "Stronger citation checks that validate generated claims against retrieved source spans. Worth "
+    "introducing when source-level grounding becomes an acceptance criterion beyond demos.",
+    "Optional vector/embedding memory. Worth introducing when cross-run retrieval shows useful reuse "
+    "that deterministic token overlap cannot find.",
+    "Dedicated run history/manager UI. Worth introducing when users need to browse, compare, or resume "
+    "many saved runs rather than inspect one result at a time.",
 )
 
 

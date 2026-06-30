@@ -44,12 +44,12 @@ Both are now true. Future module work should optimize one boundary at a time and
 1. Memory
    - Current V1 keeps JSON run/project/user snapshots and adds typed SQLite item memory.
    - Search is deterministic and metadata-filtered; prompt injection is bounded by `MemoryContextBuilder`.
-   - Add embeddings, LLM extraction, and dedupe only after real workflow records expose the need.
+   - Add embeddings, LLM extraction, and dedupe only when real workflow records show useful cross-run reuse that deterministic token overlap cannot find.
 
 2. Tools and permissions
    - Current V1 has typed tool schemas, structured `ToolResult`, registry dispatch, and role-scoped permission checks.
    - `LocalToolProvider` exposes allowed tools and denies cross-role execution through `PermissionPolicy`.
-   - `MCPToolProvider` is a placeholder behind the same interface; real MCP remains a later adapter pass.
+   - `MCPToolProvider` is a placeholder behind the same interface; real MCP is worth introducing when local tools are insufficient for paper search, citation, or file operations and permission boundaries are stable.
 
 3. Prompt and harness
    - Current V1 splits prompt layers into stable categories.
@@ -61,13 +61,22 @@ Both are now true. Future module work should optimize one boundary at a time and
    - Replace simple keyword selection with planner scoring.
    - Keep workflow registry as the allowed action space.
    - Do not let the planner invent unregistered workflows in the first version.
-   - Future planner work should focus on step-level recovery/replan after structured role or tool failures, not a full Plan-and-Execute/ReAct loop until traces show that dynamic execution is needed.
+   - LLM-assisted hybrid intent routing is worth introducing when users often omit explicit workflow selection and deterministic routing is low-confidence or ambiguous.
+   - Step-level recovery/replan is worth introducing when traces show structured role or tool failures that need a retry/review/abort decision.
+   - A full Plan-and-Execute/ReAct loop should stay deferred until traces show that dynamic execution is needed.
 
 5. Trace and evaluation
    - Current V1 persists workflow, role, harness attempt, artifact, handoff, and export events.
    - `TraceRecorder` writes local JSONL and summary files under `agent_artifacts/trace`.
    - `EvalRunner` produces deterministic JSON/Markdown reports from trace and artifact files.
-   - Dashboard, OpenTelemetry, and LLM-as-judge remain deferred.
+   - Stronger citation checks are worth introducing when source-level grounding becomes an acceptance criterion beyond demos.
+   - Evaluator-optimizer loops are worth introducing when reviewer/eval issues are frequent enough that a bounded revise pass improves output quality.
+   - Dashboard, OpenTelemetry, and LLM-as-judge remain deferred until deterministic reports expose gaps that require them.
+
+6. Workflow execution
+   - Current V1 runs role steps in a fixed, easy-to-debug sequence.
+   - Controlled parallel slide build/review is worth introducing when real Paper-PPT runs spend most wall time on independent per-slide generation or review.
+   - Dedicated run history/manager UI is worth introducing when users need to browse, compare, or resume many saved runs rather than inspect one result at a time.
 
 ## Boundary Rule
 
