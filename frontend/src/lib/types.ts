@@ -552,6 +552,16 @@ export interface AgentRunReport {
   diagnosis: string[];
 }
 
+export type AgentRunArtifactKind = "output" | "handoff" | "eval_report";
+
+export interface AgentRunArtifactContent {
+  job_id: string;
+  kind: AgentRunArtifactKind;
+  path: string;
+  content: string;
+  mime_type: string;
+}
+
 export interface GenerateResponse {
   job_id: string;
   status: string;

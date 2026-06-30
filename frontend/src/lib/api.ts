@@ -1,6 +1,8 @@
 import type {
   AcademicAgentRunRequest,
   AcademicAgentRunResponse,
+  AgentRunArtifactContent,
+  AgentRunArtifactKind,
   AgentRunReport,
   CancelJobResponse,
   DeckCheckResult,
@@ -567,6 +569,11 @@ export async function fetchAgentRunReport(params: { projectDir?: string | null; 
   }
   const query = new URLSearchParams({ project_dir: params.projectDir });
   return request<AgentRunReport>(`/api/agent-runs/report?${query.toString()}`);
+}
+
+export async function fetchAgentRunArtifact(params: { jobId: string; kind?: AgentRunArtifactKind }): Promise<AgentRunArtifactContent> {
+  const query = new URLSearchParams({ kind: params.kind ?? "output" });
+  return request<AgentRunArtifactContent>(`/api/agent-runs/artifact/${encodeURIComponent(params.jobId)}?${query.toString()}`);
 }
 
 export async function updatePreviewSlide(jobId: string, slideIndex: number, content: string, document?: SlideDocument, notes?: string): Promise<PreviewSlide> {

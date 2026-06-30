@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { Bot, CircleCheck, Database, FileText, Info, Loader2, MessageSquareText, Sparkles, Type, Wand2, X } from "lucide-react";
 import { AgentRunReportPanel } from "../components/agent-report/AgentRunReportPanel";
 import { Layout } from "../components/layout/Layout";
@@ -9,11 +11,11 @@ import { inferActiveStage, PROGRESS_STAGES, ProgressPanel } from "../components/
 import { VersionHistory } from "../components/result/VersionHistory";
 import { useGeneration } from "../hooks/useGeneration";
 import { useLocale } from "../i18n";
-import { createPreviewSlide, deletePreviewSlide, duplicatePreviewSlide, fetchAgentRunReport, fetchCriticHistory, fetchJobStatus, fetchPreview, fetchProjectPreview, getDownloadUrl, getDownloadUrlForOutput, isNotFoundError, reexportPresentation, updatePreviewSlide } from "../lib/api";
+import { createPreviewSlide, deletePreviewSlide, duplicatePreviewSlide, fetchAgentRunArtifact, fetchAgentRunReport, fetchCriticHistory, fetchJobStatus, fetchPreview, fetchProjectPreview, getDownloadUrl, getDownloadUrlForOutput, isNotFoundError, reexportPresentation, updatePreviewSlide } from "../lib/api";
 import { FontCustomizer } from "../components/result/FontCustomizer";
 import { HoverTooltip } from "../components/common/HoverTooltip";
 import { translateJobMessage, translateStageStatus } from "../lib/i18nStatus";
-import type { AgentRunReport, CriticEvent, DeepSeekSettings, GenerateRequestPayload, GenerationHistoryItem, JobStatus, OpenAISettings, PreviewResponse, PreviewSlide, SlideDocument, SlideScene } from "../lib/types";
+import type { AgentRunArtifactContent, AgentRunReport, CriticEvent, DeepSeekSettings, GenerateRequestPayload, GenerationHistoryItem, JobStatus, OpenAISettings, PreviewResponse, PreviewSlide, SlideDocument, SlideScene } from "../lib/types";
 import { Switch } from "../components/ui/switch";
 import { Progress } from "../components/ui/progress";
 import { RecentTasksPanel } from "../components/history/RecentTasksPanel";
@@ -106,6 +108,9 @@ export function ResultPage() {
   const [agentRunReport, setAgentRunReport] = useState<AgentRunReport | null>(null);
   const [agentRunReportLoading, setAgentRunReportLoading] = useState(false);
   const [agentRunReportError, setAgentRunReportError] = useState<string | null>(null);
+  const [agentRunOutput, setAgentRunOutput] = useState<AgentRunArtifactContent | null>(null);
+  const [agentRunOutputLoading, setAgentRunOutputLoading] = useState(false);
+  const [agentRunOutputError, setAgentRunOutputError] = useState<string | null>(null);
 
   const historyEntry = history.find((entry) => entry.jobId === jobId);
   const outputPath = job?.output_path ?? result?.output_path ?? historyEntry?.outputPath;
@@ -147,6 +152,7 @@ export function ResultPage() {
     historyEntry?.provider === "agent:academic" ||
       job?.provider === "agent:academic",
   );
+  const fontToolsJobId = resultRunStatus === "complete" && jobId && !isAcademicAgentResult ? jobId : null;
   const isInteractiveAgentResult = isAgentResult && !isAcademicAgentResult;
   const outputPathLooksAgentRun = Boolean(outputPath?.replace(/\\/g, "/").includes("/agent_artifacts/"));
   const agentRunProjectDir = historyEntry?.projectDir ?? result?.project_dir ?? deriveProjectDirFromOutputPath(outputPath);
@@ -348,6 +354,41 @@ export function ResultPage() {
       cancelled = true;
     };
   }, [agentRunProjectDir, jobId, shouldLoadAgentRunReport]);
+
+  useEffect(() => {
+    if (!jobId || !isAcademicAgentResult || resultRunStatus !== "complete") {
+      setAgentRunOutput(null);
+      setAgentRunOutputLoading(false);
+      setAgentRunOutputError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setAgentRunOutputLoading(true);
+    setAgentRunOutputError(null);
+    fetchAgentRunArtifact({ jobId, kind: "output" })
+      .then((artifact) => {
+        if (!cancelled) {
+          setAgentRunOutput(artifact);
+          setAgentRunOutputError(null);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setAgentRunOutput(null);
+          setAgentRunOutputError(isNotFoundError(error) ? t("academicOutput.empty") : error instanceof Error ? error.message : t("academicOutput.loadFailed"));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setAgentRunOutputLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAcademicAgentResult, jobId, resultRunStatus, t]);
 
   // Fetch critic events from backend when local data is empty (e.g. after
   // page refresh or server restart).  The backend persists critic events to
@@ -640,14 +681,14 @@ export function ResultPage() {
           </div>
           <div className="sources-content">
             <ResultSourceSummary historyEntry={historyEntry} />
-            {(job?.status ?? result?.status ?? historyEntry?.status) === "complete" && jobId ? (
+            {fontToolsJobId ? (
               <div className="result-left-section">
                 <div className="panel-title-row result-left-section-title">
                   <Type size={17} className="panel-title-icon" />
                   <span>{t("result.fontsTitle")}</span>
                 </div>
                 <FontCustomizer
-                  jobId={jobId}
+                  jobId={fontToolsJobId}
                   onReexported={(outputPath) => {
                     setJob((current) => current ? { ...current, output_path: outputPath, status: "complete", error: null } : current);
                     setResult((current) => current ? { ...current, output_path: outputPath } : current);
@@ -673,30 +714,44 @@ export function ResultPage() {
           </div>
         </aside>
 
-        <ResultSlideWorkspace
-          jobId={jobId ?? undefined}
-          slides={slides}
-          selectedSlide={selectedSlide}
-          onSelect={setSelectedSlide}
-          downloadHref={downloadHref}
-          previewRevision={pptistPreviewRevision}
-          onReexport={() => void handleReexport()}
-          reexportLoading={reexportLoading}
-          reexportNotice={reexportNotice}
-          onDismissReexportNotice={() => setReexportNotice(null)}
-          onSaveSlide={handleSaveSlideContent}
-          onSaveNotes={handleSaveSlideNotes}
-          onSceneSlideChange={handleSceneSlideChange}
-          onCreateSlide={() => void handleCreateSlide()}
-          onDeleteSlide={handleDeleteSlide}
-          onDuplicateSlide={handleDuplicateSlide}
-          onImageApplied={(slideIndex) => handleRefreshPreview(slideIndex)}
-          loading={isResultLoading}
-          onDeleteRun={jobId ? async () => {
-            await removeHistory(jobId);
-            navigate("/generate?fresh=1");
-          } : undefined}
-        />
+        {isAcademicAgentResult ? (
+          <ResultAcademicWorkspace
+            output={agentRunOutput}
+            report={agentRunReport}
+            loading={agentRunOutputLoading}
+            error={agentRunOutputError}
+            status={resultRunStatus}
+            onDeleteRun={jobId ? async () => {
+              await removeHistory(jobId);
+              navigate("/generate?fresh=1");
+            } : undefined}
+          />
+        ) : (
+          <ResultSlideWorkspace
+            jobId={jobId ?? undefined}
+            slides={slides}
+            selectedSlide={selectedSlide}
+            onSelect={setSelectedSlide}
+            downloadHref={downloadHref}
+            previewRevision={pptistPreviewRevision}
+            onReexport={() => void handleReexport()}
+            reexportLoading={reexportLoading}
+            reexportNotice={reexportNotice}
+            onDismissReexportNotice={() => setReexportNotice(null)}
+            onSaveSlide={handleSaveSlideContent}
+            onSaveNotes={handleSaveSlideNotes}
+            onSceneSlideChange={handleSceneSlideChange}
+            onCreateSlide={() => void handleCreateSlide()}
+            onDeleteSlide={handleDeleteSlide}
+            onDuplicateSlide={handleDuplicateSlide}
+            onImageApplied={(slideIndex) => handleRefreshPreview(slideIndex)}
+            loading={isResultLoading}
+            onDeleteRun={jobId ? async () => {
+              await removeHistory(jobId);
+              navigate("/generate?fresh=1");
+            } : undefined}
+          />
+        )}
 
         {isAgentResult || shouldLoadAgentRunReport ? (
           <aside className="configuration-panel result-agent-side-panel">
@@ -902,6 +957,75 @@ function AgentRunReportSlot({
     );
   }
   return null;
+}
+
+function ResultAcademicWorkspace({
+  output,
+  report,
+  loading,
+  error,
+  status,
+  onDeleteRun,
+}: {
+  output: AgentRunArtifactContent | null;
+  report: AgentRunReport | null;
+  loading: boolean;
+  error: string | null;
+  status?: string;
+  onDeleteRun?: () => Promise<void>;
+}) {
+  const { t } = useLocale();
+  const ready = Boolean(output?.content);
+
+  return (
+    <main className="slide-workspace-panel result-academic-panel">
+      <header className="result-academic-header">
+        <div className="workspace-panel-title">
+          <FileText size={18} />
+          <span>{t("academicOutput.title")}</span>
+        </div>
+        <div className="result-academic-actions">
+          <span className="result-academic-status">{report?.workflow_id ?? status ?? "academic"}</span>
+          {onDeleteRun ? (
+            <button type="button" className="secondary-button result-delete-button" onClick={() => void onDeleteRun()}>
+              <X size={14} />
+              {t("result.deleteTask")}
+            </button>
+          ) : null}
+        </div>
+      </header>
+
+      <section className="result-academic-body">
+        {loading ? (
+          <div className="agent-run-report-state result-academic-state">
+            <Loader2 size={16} className="spin" />
+            <span>{t("academicOutput.loading")}</span>
+          </div>
+        ) : error ? (
+          <div className="agent-run-report-state agent-run-report-error result-academic-state">
+            <Info size={16} />
+            <span>{error}</span>
+          </div>
+        ) : ready ? (
+          <article className="result-academic-markdown">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{output?.content ?? ""}</ReactMarkdown>
+          </article>
+        ) : (
+          <div className="agent-run-report-state result-academic-state">
+            <Info size={16} />
+            <span>{status === "complete" ? t("academicOutput.empty") : t("academicOutput.waiting")}</span>
+          </div>
+        )}
+      </section>
+
+      {output?.path ? (
+        <footer className="result-academic-footer">
+          <span>{t("academicOutput.path")}</span>
+          <code>{output.path}</code>
+        </footer>
+      ) : null}
+    </main>
+  );
 }
 
 function ResultSlideWorkspace({
