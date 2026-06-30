@@ -526,6 +526,8 @@ def _write_tool_name(role: AgentRole) -> str:
         return "write_retrieval_notes"
     if role == AgentRole.RESEARCHER:
         return "write_research"
+    if role == AgentRole.ANSWERER:
+        return "write_answer"
     if role == AgentRole.WRITER:
         return "write_markdown"
     if role == AgentRole.REVIEWER:

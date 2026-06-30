@@ -50,7 +50,7 @@ def build_academic_workflow_registry() -> WorkflowRegistry:
             steps=(
                 WorkflowStep("retrieval", "retrieval", optional=True),
                 WorkflowStep("research", "research"),
-                WorkflowStep("answer", "writing"),
+                WorkflowStep("answer", "answer"),
                 WorkflowStep("review", "review"),
             ),
         ),

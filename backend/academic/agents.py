@@ -41,6 +41,13 @@ def build_academic_agent_registry() -> AgentRegistry:
             capabilities=("academic_summary", "literature_review_writing"),
         ),
         AgentDefinition(
+            "answer",
+            AgentRole.ANSWERER,
+            "Answer Agent",
+            capabilities=("paper_question_answering", "grounded_answer_writing"),
+            tool_names=("read_research", "read_retrieval_notes", "write_answer"),
+        ),
+        AgentDefinition(
             "review",
             AgentRole.REVIEWER,
             "Review Agent",

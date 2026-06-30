@@ -146,6 +146,57 @@ def test_eval_runner_checks_academic_tool_trace_for_completed_roles(tmp_path: Pa
     assert any(check.name == "tools.permission_metadata" and check.passed for check in report.checks)
 
 
+def test_eval_runner_accepts_paper_qa_answerer_write_tool(tmp_path: Path) -> None:
+    recorder = TraceRecorder(tmp_path, run_id="run-1", workflow_id="paper_qa")
+    recorder.record_workflow_started(
+        metadata={
+            "agent_team": ["retrieval", "research", "answer", "review"],
+            "planner_confidence": 1.0,
+            "planner_reason": "Selected explicit workflow 'paper_qa'.",
+            "planner_candidate_scores": [{"workflow_id": "paper_qa", "score": 1.0}],
+        }
+    )
+    role_steps = (
+        ("retrieval", AgentRole.RETRIEVAL, "write_retrieval_notes", "agent_artifacts/retrieval/notes.md"),
+        ("research", AgentRole.RESEARCHER, "write_research", "agent_artifacts/research/findings.md"),
+        ("answer", AgentRole.ANSWERER, "write_answer", "agent_artifacts/outputs/paper_qa.md"),
+        ("review", AgentRole.REVIEWER, "write_review", "agent_artifacts/reviews/paper_qa.md"),
+    )
+    for task_id, role, tool_name, artifact_path in role_steps:
+        path = tmp_path / artifact_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"# {task_id}\n", encoding="utf-8")
+        recorder.record_role_started(task_id, role)
+        recorder.record_tool(
+            tool_name,
+            role,
+            status="complete",
+            task_id=task_id,
+            artifact_paths=(artifact_path,),
+            metadata={"permission_decision": "allow"},
+        )
+        recorder.record_role_complete(task_id, role, artifact_paths=(artifact_path,))
+        recorder.record_artifact(artifact_path, kind="markdown", status="complete")
+    recorder.record_workflow_complete(output_path="agent_artifacts/outputs/paper_qa.md")
+    recorder.write_summary(status="complete", output_path="agent_artifacts/outputs/paper_qa.md")
+
+    report = EvalRunner(tmp_path).evaluate()
+
+    assert report.passed is True
+    expected_roles = next(
+        check.metadata["expected_roles"]
+        for check in report.checks
+        if check.name == "trace.expected_roles"
+    )
+    expected_tools = next(
+        check.metadata["expected"]
+        for check in report.checks
+        if check.name == "tools.expected_role_writes"
+    )
+    assert "answerer" in expected_roles
+    assert {"task_id": "answer", "role": "answerer", "tool_name": "write_answer"} in expected_tools
+
+
 def test_eval_runner_fails_when_academic_role_write_tool_missing(tmp_path: Path) -> None:
     _successful_academic_trace(tmp_path, skip_tool_task_id="writing")
 

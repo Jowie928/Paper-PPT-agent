@@ -49,6 +49,56 @@ def test_tool_executor_writes_markdown_artifact(tmp_path: Path) -> None:
     assert "# Paper Summary" not in str(event.metadata)
 
 
+def test_tool_executor_writes_answer_artifact(tmp_path: Path) -> None:
+    executor = _executor(tmp_path)
+
+    record = executor.execute(
+        AgentRole.ANSWERER,
+        ToolCall(
+            "write_answer",
+            {
+                "path": "agent_artifacts/outputs/paper_qa.md",
+                "content": "# Paper Q&A\n",
+            },
+        ),
+        task_id="answer",
+    )
+
+    output_path = tmp_path / "agent_artifacts" / "outputs" / "paper_qa.md"
+    event = read_trace_events(tmp_path)[0]
+
+    assert record.permission.decision == PermissionDecision.ALLOW
+    assert record.result.ok is True
+    assert record.result.artifacts == ("agent_artifacts/outputs/paper_qa.md",)
+    assert output_path.read_text(encoding="utf-8") == "# Paper Q&A\n"
+    assert event.metadata["tool_name"] == "write_answer"
+    assert event.status == "complete"
+
+
+def test_tool_executor_reads_retrieval_notes(tmp_path: Path) -> None:
+    notes_path = tmp_path / "agent_artifacts" / "retrieval" / "notes.md"
+    notes_path.parent.mkdir(parents=True)
+    notes_path.write_text("# Retrieval Notes\n", encoding="utf-8")
+    executor = _executor(tmp_path)
+
+    record = executor.execute(
+        AgentRole.ANSWERER,
+        ToolCall("read_retrieval_notes", {"path": "agent_artifacts/retrieval/notes.md"}),
+        task_id="answer",
+    )
+
+    event = read_trace_events(tmp_path)[0]
+
+    assert record.permission.decision == PermissionDecision.ALLOW
+    assert record.result.ok is True
+    assert record.result.data == {
+        "path": "agent_artifacts/retrieval/notes.md",
+        "content": "# Retrieval Notes\n",
+    }
+    assert event.metadata["tool_name"] == "read_retrieval_notes"
+    assert event.status == "complete"
+
+
 def test_tool_executor_denies_cross_role_calls(tmp_path: Path) -> None:
     executor = _executor(tmp_path)
 

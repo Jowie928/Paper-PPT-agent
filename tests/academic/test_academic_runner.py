@@ -230,3 +230,33 @@ async def test_academic_workflow_records_tool_events_for_artifact_writes(tmp_pat
 
     assert events[-1].status == "complete"
     assert any(event.metadata["tool_name"] == "write_markdown" for event in tool_events)
+
+
+@pytest.mark.asyncio
+async def test_paper_qa_answer_step_uses_answerer_tool(tmp_path: Path) -> None:
+    request = _request("paper_qa", "What was the experimental setup?")
+
+    events = [
+        event
+        async for event in run_academic_workflow(
+            request,
+            project_dir=tmp_path,
+            runner=FakeAcademicRoleRunner(),
+        )
+    ]
+
+    trace_events = read_trace_events(tmp_path)
+    role_events = [
+        event
+        for event in trace_events
+        if event.event_type == "role" and event.task_id == "answer"
+    ]
+    tool_events = [
+        event
+        for event in trace_events
+        if event.event_type == "tool" and event.task_id == "answer"
+    ]
+
+    assert events[-1].status == "complete"
+    assert any(event.role == AgentRole.ANSWERER for event in role_events)
+    assert any(event.metadata["tool_name"] == "write_answer" for event in tool_events)

@@ -13,7 +13,7 @@ EXPECTED_ROLES_BY_WORKFLOW: dict[str, tuple[str, ...]] = {
     "paper_to_ppt": ("researcher", "storyboarder", "slide_builder", "reviewer"),
     "paper_summary": ("researcher", "writer", "reviewer"),
     "literature_review": ("retrieval", "researcher", "writer", "reviewer"),
-    "paper_qa": ("retrieval", "researcher", "writer", "reviewer"),
+    "paper_qa": ("retrieval", "researcher", "answerer", "reviewer"),
 }
 
 TOOL_EVAL_WORKFLOWS = frozenset({"paper_summary", "literature_review", "paper_qa"})
@@ -22,6 +22,7 @@ EXPECTED_WRITE_TOOL_BY_ROLE: dict[str, str] = {
     "retrieval": "write_retrieval_notes",
     "researcher": "write_research",
     "writer": "write_markdown",
+    "answerer": "write_answer",
     "reviewer": "write_review",
 }
 

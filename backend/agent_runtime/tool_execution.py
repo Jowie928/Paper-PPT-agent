@@ -137,7 +137,13 @@ def build_project_tool_registry(project_dir: str | Path) -> ToolRegistry:
         "write_retrieval_notes",
         _write_text_handler(root, "write_retrieval_notes"),
     )
+    _register_handler(
+        registry,
+        "read_retrieval_notes",
+        _read_text_handler(root, "read_retrieval_notes"),
+    )
     _register_handler(registry, "write_markdown", _write_text_handler(root, "write_markdown"))
+    _register_handler(registry, "write_answer", _write_text_handler(root, "write_answer"))
     _register_handler(registry, "write_review", _write_text_handler(root, "write_review"))
     return registry
 
