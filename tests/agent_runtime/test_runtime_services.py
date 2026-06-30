@@ -46,6 +46,7 @@ def test_handoff_writer_writes_snapshot(tmp_path: Path) -> None:
         completed_steps=("research", "planning"),
         artifact_paths=("agent_artifacts/research/findings.json",),
         next_step="Build slide SVGs.",
+        future_work=("Add role-level resume for failed agent steps.",),
     )
 
     path = writer.write(snapshot)
@@ -55,3 +56,5 @@ def test_handoff_writer_writes_snapshot(tmp_path: Path) -> None:
     assert "paper_to_ppt" in text
     assert "research, planning, slide, review, export" in text
     assert "Build slide SVGs." in text
+    assert "## Future Work" in text
+    assert "- Add role-level resume for failed agent steps." in text

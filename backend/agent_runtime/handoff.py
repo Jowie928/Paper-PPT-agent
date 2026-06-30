@@ -12,11 +12,13 @@ class HandoffSnapshot:
     completed_steps: tuple[str, ...] | list[str] = field(default_factory=tuple)
     artifact_paths: tuple[str, ...] | list[str] = field(default_factory=tuple)
     next_step: str = ""
+    future_work: tuple[str, ...] | list[str] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "agent_team", tuple(self.agent_team))
         object.__setattr__(self, "completed_steps", tuple(self.completed_steps))
         object.__setattr__(self, "artifact_paths", tuple(self.artifact_paths))
+        object.__setattr__(self, "future_work", tuple(self.future_work))
 
 
 class HandoffWriter:
@@ -53,5 +55,8 @@ def _render_snapshot(snapshot: HandoffSnapshot) -> str:
     else:
         lines.append("- None")
     lines.extend(["", "## Next Step", "", snapshot.next_step or "Continue the selected workflow."])
+    if snapshot.future_work:
+        lines.extend(["", "## Future Work", ""])
+        lines.extend(f"- {item}" for item in snapshot.future_work)
     lines.append("")
     return "\n".join(lines)

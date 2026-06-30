@@ -28,6 +28,13 @@ from backend.runtime.resource_gates import heavy_stage_slot
 
 
 ACADEMIC_TEXT_WORKFLOWS = frozenset({"paper_summary", "literature_review", "paper_qa"})
+ACADEMIC_FUTURE_WORK = (
+    "Role-level resume/rerun from a failed agent step.",
+    "Real MCP tool provider integration for paper search, citation, and file tools.",
+    "Stronger citation checks that validate generated claims against retrieved source spans.",
+    "Optional vector/embedding memory once cross-run retrieval is needed.",
+    "Dedicated run history/manager UI if users need to browse many saved runs.",
+)
 
 
 @dataclass(frozen=True)
@@ -275,6 +282,7 @@ async def run_academic_workflow(
                 if index < step_count
                 else "Review the generated Markdown artifact or start a module optimization pass."
             ),
+            future_work=ACADEMIC_FUTURE_WORK if index == step_count else (),
         )
         trace.record_handoff(
             _relative_path(project_path, handoff_path),
@@ -542,6 +550,7 @@ def _write_handoff(
     completed_steps: tuple[str, ...],
     artifact_paths: tuple[str, ...],
     next_step: str,
+    future_work: tuple[str, ...] = (),
 ) -> Path:
     return HandoffWriter(project_dir).write(
         HandoffSnapshot(
@@ -551,6 +560,7 @@ def _write_handoff(
             completed_steps=completed_steps,
             artifact_paths=artifact_paths,
             next_step=next_step,
+            future_work=future_work,
         )
     )
 

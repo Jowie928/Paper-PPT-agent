@@ -127,6 +127,26 @@ async def test_summary_workflow_runs_through_academic_runtime(tmp_path: Path) ->
 
 
 @pytest.mark.asyncio
+async def test_academic_workflow_handoff_records_future_work(tmp_path: Path) -> None:
+    request = _request("paper_summary", "Summarize this paper.")
+
+    events = [
+        event
+        async for event in run_academic_workflow(
+            request,
+            project_dir=tmp_path,
+            runner=FakeAcademicRoleRunner(),
+        )
+    ]
+
+    handoff_text = (tmp_path / "agent_artifacts" / "HANDOFF.md").read_text(encoding="utf-8")
+
+    assert events[-1].status == "complete"
+    assert "## Future Work" in handoff_text
+    assert "Role-level resume" in handoff_text
+
+
+@pytest.mark.asyncio
 async def test_academic_workflow_writes_trace_summary(tmp_path: Path) -> None:
     request = _request("paper_summary", "Summarize this paper.")
 
