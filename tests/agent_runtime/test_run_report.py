@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from backend.agent_runtime.eval import EvalRunner
+from backend.agent_runtime.memory import FileMemoryStore, SQLiteMemoryService
 from backend.agent_runtime.run_report import build_agent_run_report
 from backend.agent_runtime.task import AgentRole
 from backend.agent_runtime.trace import TraceRecorder
@@ -86,3 +87,19 @@ def test_run_report_handles_missing_eval_report(tmp_path: Path) -> None:
 
     assert report["eval"]["available"] is False
     assert "Eval report is not available." in report["diagnosis"]
+
+
+def test_run_report_includes_memory_artifacts(tmp_path: Path) -> None:
+    _write_successful_academic_run(tmp_path)
+    FileMemoryStore(tmp_path).write("run", {"workflow_id": "paper_summary"})
+    SQLiteMemoryService(tmp_path).add(
+        kind="preference",
+        text="Use concise academic summaries.",
+        scope="user",
+    )
+
+    report = build_agent_run_report(tmp_path).to_dict()
+
+    memory_artifacts = [artifact for artifact in report["artifacts"] if artifact["kind"] == "memory"]
+    assert any(artifact["path"] == "agent_artifacts/memory/run.json" for artifact in memory_artifacts)
+    assert any(artifact["path"] == "agent_artifacts/memory/memory.db" for artifact in memory_artifacts)

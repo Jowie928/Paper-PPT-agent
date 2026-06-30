@@ -1,14 +1,16 @@
 import type { ReactNode } from "react";
-import { AlertTriangle, Bot, CheckCircle2, FileText, GitBranch, Hammer, XCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, Bot, CheckCircle2, Database, Eye, FileText, GitBranch, Hammer, Loader2, Trash2, XCircle } from "lucide-react";
+import { deleteAgentRunMemory, fetchAgentRunArtifact, fetchAgentRunMemory } from "../../lib/api";
 import { Badge } from "../ui/badge";
-import type { AgentRunReport } from "../../lib/types";
-
+import type { AgentRunArtifact, AgentRunArtifactContent, AgentRunMemoryItem, AgentRunReport } from "../../lib/types";
 
 interface AgentRunReportPanelProps {
   report: AgentRunReport;
+  jobId?: string | null;
 }
 
-export function AgentRunReportPanel({ report }: AgentRunReportPanelProps) {
+export function AgentRunReportPanel({ report, jobId }: AgentRunReportPanelProps) {
   const failedChecks = report.eval.checks.filter((check) => check.passed === false);
   const diagnosisItems = report.diagnosis.length
     ? report.diagnosis
@@ -16,6 +18,78 @@ export function AgentRunReportPanel({ report }: AgentRunReportPanelProps) {
   const completedRoles = report.timeline.filter((event) => event.event_type === "role" && event.status === "complete");
   const roleEvents = report.timeline.filter((event) => event.event_type === "role");
   const availableArtifacts = report.artifacts.filter((artifact) => artifact.exists);
+  const [artifactPreview, setArtifactPreview] = useState<AgentRunArtifactContent | null>(null);
+  const [artifactLoadingPath, setArtifactLoadingPath] = useState<string | null>(null);
+  const [artifactError, setArtifactError] = useState<string | null>(null);
+  const [memoryItems, setMemoryItems] = useState<AgentRunMemoryItem[]>([]);
+  const [memoryLoading, setMemoryLoading] = useState(false);
+  const [memoryError, setMemoryError] = useState<string | null>(null);
+  const [deletingMemoryId, setDeletingMemoryId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!jobId) {
+      setMemoryItems([]);
+      setMemoryError(null);
+      setMemoryLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setMemoryLoading(true);
+    setMemoryError(null);
+    fetchAgentRunMemory(jobId)
+      .then((payload) => {
+        if (!cancelled) {
+          setMemoryItems(payload.items);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setMemoryItems([]);
+          setMemoryError(error instanceof Error ? error.message : "Failed to load memory.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setMemoryLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [jobId]);
+
+  const handleOpenArtifact = async (artifact: AgentRunArtifact) => {
+    if (!jobId || !artifact.exists) {
+      return;
+    }
+    setArtifactLoadingPath(artifact.path);
+    setArtifactError(null);
+    try {
+      const content = await fetchAgentRunArtifact({ jobId, path: artifact.path });
+      setArtifactPreview(content);
+    } catch (error) {
+      setArtifactPreview(null);
+      setArtifactError(error instanceof Error ? error.message : "Failed to load artifact.");
+    } finally {
+      setArtifactLoadingPath(null);
+    }
+  };
+
+  const handleDeleteMemory = async (memoryId: string) => {
+    if (!jobId) {
+      return;
+    }
+    setDeletingMemoryId(memoryId);
+    setMemoryError(null);
+    try {
+      await deleteAgentRunMemory(jobId, memoryId);
+      setMemoryItems((items) => items.filter((item) => item.id !== memoryId));
+    } catch (error) {
+      setMemoryError(error instanceof Error ? error.message : "Failed to delete memory.");
+    } finally {
+      setDeletingMemoryId(null);
+    }
+  };
 
   return (
     <section className="agent-run-report">
@@ -74,12 +148,70 @@ export function AgentRunReportPanel({ report }: AgentRunReportPanelProps) {
             {report.artifacts.slice(0, 8).map((artifact) => (
               <li key={artifact.path}>
                 <span>{artifact.kind}: {artifact.path}</span>
-                {artifact.exists ? <CheckCircle2 size={13} /> : <XCircle size={13} />}
+                <span className="agent-run-row-actions">
+                  {artifact.exists && jobId && canPreviewArtifact(artifact) ? (
+                    <button
+                      type="button"
+                      className="agent-run-icon-button"
+                      onClick={() => void handleOpenArtifact(artifact)}
+                      title="Open artifact"
+                    >
+                      {artifactLoadingPath === artifact.path ? <Loader2 size={13} className="spin" /> : <Eye size={13} />}
+                    </button>
+                  ) : artifact.exists ? (
+                    <CheckCircle2 size={13} />
+                  ) : (
+                    <XCircle size={13} />
+                  )}
+                </span>
               </li>
             ))}
           </ul>
         </ReportCard>
       </div>
+
+      {artifactError ? <p className="agent-run-inline-error">{artifactError}</p> : null}
+      {artifactPreview ? (
+        <section className="agent-run-report-section agent-run-artifact-preview">
+          <h3><FileText size={15} />Artifact Preview</h3>
+          <p className="agent-run-muted">{artifactPreview.kind}: {artifactPreview.path}</p>
+          <pre>{artifactPreview.content}</pre>
+        </section>
+      ) : null}
+
+      <section className="agent-run-report-section">
+        <h3><Database size={15} />Memory</h3>
+        {memoryLoading ? (
+          <p className="agent-run-muted">Loading memory...</p>
+        ) : memoryError ? (
+          <p className="agent-run-inline-error">{memoryError}</p>
+        ) : memoryItems.length > 0 ? (
+          <div className="agent-run-memory-list">
+            {memoryItems.slice(0, 8).map((item) => (
+              <div className="agent-run-memory-item" key={item.id}>
+                <div>
+                  <strong>{item.kind} / {item.scope}</strong>
+                  <p>{item.text}</p>
+                  {item.source_ref ? <em>{item.source_ref}</em> : null}
+                </div>
+                {jobId ? (
+                  <button
+                    type="button"
+                    className="agent-run-icon-button agent-run-danger-button"
+                    onClick={() => void handleDeleteMemory(item.id)}
+                    disabled={deletingMemoryId === item.id}
+                    title="Delete memory"
+                  >
+                    {deletingMemoryId === item.id ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="agent-run-muted">No active memory items.</p>
+        )}
+      </section>
 
       <section className="agent-run-report-section">
         <h3>Eval Checks</h3>
@@ -119,4 +251,8 @@ function ReportCard({ icon, title, children }: { icon: ReactNode; title: string;
       {children}
     </section>
   );
+}
+
+function canPreviewArtifact(artifact: AgentRunArtifact): boolean {
+  return [".md", ".txt", ".json", ".jsonl"].some((suffix) => artifact.path.toLowerCase().endsWith(suffix));
 }

@@ -3,6 +3,7 @@ import type {
   AcademicAgentRunResponse,
   AgentRunArtifactContent,
   AgentRunArtifactKind,
+  AgentRunMemoryResponse,
   AgentRunReport,
   CancelJobResponse,
   DeckCheckResult,
@@ -571,9 +572,25 @@ export async function fetchAgentRunReport(params: { projectDir?: string | null; 
   return request<AgentRunReport>(`/api/agent-runs/report?${query.toString()}`);
 }
 
-export async function fetchAgentRunArtifact(params: { jobId: string; kind?: AgentRunArtifactKind }): Promise<AgentRunArtifactContent> {
-  const query = new URLSearchParams({ kind: params.kind ?? "output" });
+export async function fetchAgentRunArtifact(params: { jobId: string; kind?: AgentRunArtifactKind; path?: string }): Promise<AgentRunArtifactContent> {
+  const query = new URLSearchParams();
+  if (params.path) {
+    query.set("path", params.path);
+  } else {
+    query.set("kind", params.kind ?? "output");
+  }
   return request<AgentRunArtifactContent>(`/api/agent-runs/artifact/${encodeURIComponent(params.jobId)}?${query.toString()}`);
+}
+
+export async function fetchAgentRunMemory(jobId: string): Promise<AgentRunMemoryResponse> {
+  return request<AgentRunMemoryResponse>(`/api/agent-runs/memory/${encodeURIComponent(jobId)}`);
+}
+
+export async function deleteAgentRunMemory(jobId: string, memoryId: string): Promise<{ job_id: string; memory_id: string; deleted: boolean }> {
+  return request<{ job_id: string; memory_id: string; deleted: boolean }>(
+    `/api/agent-runs/memory/${encodeURIComponent(jobId)}/${encodeURIComponent(memoryId)}`,
+    { method: "DELETE" },
+  );
 }
 
 export async function updatePreviewSlide(jobId: string, slideIndex: number, content: string, document?: SlideDocument, notes?: string): Promise<PreviewSlide> {

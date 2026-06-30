@@ -4,6 +4,7 @@ import pytest
 from fastapi import HTTPException
 
 from backend.agent_runtime.eval import EvalRunner
+from backend.agent_runtime.memory import SQLiteMemoryService
 from backend.agent_runtime.task import AgentRole
 from backend.agent_runtime.trace import TraceRecorder
 from backend.session.manager import session_manager
@@ -18,6 +19,10 @@ def _write_api_run(project_dir: Path) -> None:
             "planner_candidate_scores": [{"workflow_id": "paper_summary", "score": 1.0}],
         }
     )
+    research = project_dir / "agent_artifacts" / "research" / "findings.md"
+    research.parent.mkdir(parents=True, exist_ok=True)
+    research.write_text("# Findings\n", encoding="utf-8")
+    recorder.record_artifact("agent_artifacts/research/findings.md", kind="research")
     output = project_dir / "agent_artifacts" / "outputs" / "paper_summary.md"
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("# Summary\n", encoding="utf-8")
@@ -113,6 +118,53 @@ async def test_agent_run_artifact_endpoint_reads_eval_report(tmp_path: Path) -> 
 
 
 @pytest.mark.asyncio
+async def test_agent_run_artifact_endpoint_reads_manifest_artifact_by_path(tmp_path: Path) -> None:
+    from backend.api.endpoints.agent_runs import get_agent_run_artifact_for_job
+
+    _write_api_run(tmp_path)
+    job_id = _job_for_project(tmp_path)
+
+    artifact = await get_agent_run_artifact_for_job(
+        job_id,
+        path="agent_artifacts/research/findings.md",
+    )
+
+    assert artifact["job_id"] == job_id
+    assert artifact["kind"] == "research"
+    assert artifact["path"] == "agent_artifacts/research/findings.md"
+    assert artifact["content"] == "# Findings\n"
+
+
+@pytest.mark.asyncio
+async def test_agent_run_artifact_endpoint_rejects_unmanifested_path(tmp_path: Path) -> None:
+    from backend.api.endpoints.agent_runs import get_agent_run_artifact_for_job
+
+    _write_api_run(tmp_path)
+    hidden = tmp_path / "agent_artifacts" / "hidden.md"
+    hidden.write_text("# Hidden\n", encoding="utf-8")
+    job_id = _job_for_project(tmp_path)
+
+    with pytest.raises(HTTPException) as exc:
+        await get_agent_run_artifact_for_job(job_id, path="agent_artifacts/hidden.md")
+
+    assert exc.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_agent_run_artifact_endpoint_rejects_binary_artifact_preview(tmp_path: Path) -> None:
+    from backend.api.endpoints.agent_runs import get_agent_run_artifact_for_job
+
+    _write_api_run(tmp_path)
+    SQLiteMemoryService(tmp_path).add(kind="preference", text="Use concise summaries.", scope="user")
+    job_id = _job_for_project(tmp_path)
+
+    with pytest.raises(HTTPException) as exc:
+        await get_agent_run_artifact_for_job(job_id, path="agent_artifacts/memory/memory.db")
+
+    assert exc.value.status_code == 415
+
+
+@pytest.mark.asyncio
 async def test_agent_run_artifact_endpoint_rejects_missing_artifact(tmp_path: Path) -> None:
     from backend.api.endpoints.agent_runs import get_agent_run_artifact_for_job
 
@@ -124,3 +176,46 @@ async def test_agent_run_artifact_endpoint_rejects_missing_artifact(tmp_path: Pa
         await get_agent_run_artifact_for_job(job_id, kind="output")
 
     assert exc.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_agent_run_memory_endpoint_lists_items(tmp_path: Path) -> None:
+    from backend.api.endpoints.agent_runs import get_agent_run_memory_for_job
+
+    _write_api_run(tmp_path)
+    SQLiteMemoryService(tmp_path).add(
+        kind="preference",
+        text="Use concise academic summaries.",
+        scope="user",
+        workflow_id="paper_summary",
+        source_ref="agent_artifacts/outputs/paper_summary.md",
+    )
+    job_id = _job_for_project(tmp_path)
+
+    payload = await get_agent_run_memory_for_job(job_id)
+
+    assert payload["job_id"] == job_id
+    assert payload["count"] == 1
+    assert payload["items"][0]["kind"] == "preference"
+    assert payload["items"][0]["text"] == "Use concise academic summaries."
+    assert payload["items"][0]["source_ref"] == "agent_artifacts/outputs/paper_summary.md"
+
+
+@pytest.mark.asyncio
+async def test_agent_run_memory_endpoint_deletes_item(tmp_path: Path) -> None:
+    from backend.api.endpoints.agent_runs import delete_agent_run_memory_for_job
+
+    _write_api_run(tmp_path)
+    service = SQLiteMemoryService(tmp_path)
+    item = service.add(
+        kind="failure",
+        text="Reviewer found unsupported citation.",
+        scope="agent",
+        agent_id="reviewer",
+    )
+    job_id = _job_for_project(tmp_path)
+
+    payload = await delete_agent_run_memory_for_job(job_id, item.id)
+
+    assert payload == {"job_id": job_id, "memory_id": item.id, "deleted": True}
+    assert service.get(item.id) is None

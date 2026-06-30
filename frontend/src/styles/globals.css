@@ -8077,6 +8077,105 @@ body::before {
   line-height: 1.45;
 }
 
+.agent-run-row-actions {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+.agent-run-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted-text);
+}
+
+.agent-run-icon-button:hover:not(:disabled) {
+  color: var(--heading-color);
+  background: var(--surface-hover);
+}
+
+.agent-run-icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.agent-run-danger-button:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: var(--error-border);
+  background: var(--error-bg);
+}
+
+.agent-run-inline-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.agent-run-artifact-preview pre {
+  max-height: 260px;
+  overflow: auto;
+  margin: 10px 0 0;
+  padding: 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--body-color);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.agent-run-memory-list {
+  display: grid;
+  gap: 8px;
+}
+
+.agent-run-memory-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.agent-run-memory-item strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--heading-color);
+  font-size: 12px;
+}
+
+.agent-run-memory-item p {
+  margin: 0;
+  color: var(--body-color);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.agent-run-memory-item em {
+  display: block;
+  min-width: 0;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--muted-text);
+  font-size: 11px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .result-configuration-panel .versions-panel {
   padding-top: 12px;
   border-top: 1px solid var(--border-soft);

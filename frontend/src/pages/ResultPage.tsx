@@ -775,7 +775,7 @@ export function ResultPage() {
                 onSend={handleAgentResultSend}
               />
             ) : null}
-            <AgentRunReportSlot report={agentRunReport} loading={agentRunReportLoading} error={agentRunReportError} />
+            <AgentRunReportSlot jobId={jobId} report={agentRunReport} loading={agentRunReportLoading} error={agentRunReportError} />
           </aside>
         ) : (
           <aside className="configuration-panel result-configuration-panel">
@@ -929,16 +929,18 @@ function ResultSourceSummary({ historyEntry }: { historyEntry?: GenerationHistor
 }
 
 function AgentRunReportSlot({
+  jobId,
   report,
   loading,
   error,
 }: {
+  jobId: string | null;
   report: AgentRunReport | null;
   loading: boolean;
   error: string | null;
 }) {
   if (report) {
-    return <AgentRunReportPanel report={report} />;
+    return <AgentRunReportPanel report={report} jobId={jobId} />;
   }
   if (loading) {
     return (

@@ -556,10 +556,33 @@ export type AgentRunArtifactKind = "output" | "handoff" | "eval_report";
 
 export interface AgentRunArtifactContent {
   job_id: string;
-  kind: AgentRunArtifactKind;
+  kind: string;
   path: string;
   content: string;
   mime_type: string;
+}
+
+export interface AgentRunMemoryItem {
+  id: string;
+  kind: string;
+  text: string;
+  scope: string;
+  metadata: Record<string, unknown>;
+  user_id: string;
+  agent_id: string;
+  run_id: string;
+  workflow_id: string;
+  source_ref: string;
+  reinforcement: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentRunMemoryResponse {
+  job_id: string;
+  path: string;
+  count: number;
+  items: AgentRunMemoryItem[];
 }
 
 export interface GenerateResponse {

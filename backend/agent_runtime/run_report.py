@@ -281,6 +281,14 @@ def _artifacts(root: Path, events: list[TraceEvent], summary: dict[str, Any]) ->
     if (root / handoff).exists():
         paths[handoff] = "handoff"
 
+    memory_dir = root / "agent_artifacts" / "memory"
+    if memory_dir.exists():
+        for memory_path in sorted(memory_dir.glob("*.json")):
+            paths[_relative_path(root, memory_path)] = "memory"
+        memory_db = memory_dir / "memory.db"
+        if memory_db.exists():
+            paths[_relative_path(root, memory_db)] = "memory"
+
     return [_artifact_item(root, relative_path, source) for relative_path, source in sorted(paths.items())]
 
 
@@ -315,6 +323,10 @@ def _artifact_kind(relative_path: str) -> str:
     if "/memory/" in lower:
         return "memory"
     return "artifact"
+
+
+def _relative_path(root: Path, path: Path) -> str:
+    return str(path.resolve().relative_to(root.resolve())).replace("\\", "/")
 
 
 def _eval_summary(payload: dict[str, Any]) -> AgentRunEvalSummary:
