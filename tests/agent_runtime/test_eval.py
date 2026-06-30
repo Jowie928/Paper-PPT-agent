@@ -146,6 +146,34 @@ def test_eval_runner_checks_academic_tool_trace_for_completed_roles(tmp_path: Pa
     assert any(check.name == "tools.permission_metadata" and check.passed for check in report.checks)
 
 
+def test_eval_runner_warns_when_academic_output_lacks_grounding_markers(tmp_path: Path) -> None:
+    _successful_academic_trace(tmp_path)
+
+    report = EvalRunner(tmp_path).evaluate()
+
+    check = next(check for check in report.checks if check.name == "evidence.grounding_markers")
+    assert report.passed is True
+    assert check.passed is False
+    assert check.severity == "warning"
+    assert check.metadata["output_path"] == "agent_artifacts/outputs/paper_summary.md"
+
+
+def test_eval_runner_accepts_academic_output_with_evidence_marker(tmp_path: Path) -> None:
+    _successful_academic_trace(tmp_path)
+    output = tmp_path / "agent_artifacts" / "outputs" / "paper_summary.md"
+    output.write_text(
+        "# Paper Summary\n\n## Evidence\n\n- Source: method section supports the claim.\n",
+        encoding="utf-8",
+    )
+
+    report = EvalRunner(tmp_path).evaluate()
+
+    check = next(check for check in report.checks if check.name == "evidence.grounding_markers")
+    assert report.passed is True
+    assert check.passed is True
+    assert check.metadata["matched_markers"] == ["## evidence", "source:"]
+
+
 def test_eval_runner_accepts_paper_qa_answerer_write_tool(tmp_path: Path) -> None:
     recorder = TraceRecorder(tmp_path, run_id="run-1", workflow_id="paper_qa")
     recorder.record_workflow_started(

@@ -11,6 +11,7 @@ from backend.academic.runner import (
     FakeAcademicRoleRunner,
     run_academic_workflow,
 )
+from backend.agent_runtime.eval import EvalRunner
 from backend.agent_runtime.harness import RetryPolicy
 from backend.agent_runtime.task import AgentRole, AgentTask
 from backend.agent_runtime.trace import read_trace_events
@@ -230,6 +231,28 @@ async def test_academic_workflow_records_tool_events_for_artifact_writes(tmp_pat
 
     assert events[-1].status == "complete"
     assert any(event.metadata["tool_name"] == "write_markdown" for event in tool_events)
+
+
+@pytest.mark.asyncio
+async def test_academic_workflow_default_output_passes_evidence_check(tmp_path: Path) -> None:
+    request = _request("paper_summary", "Summarize this paper.")
+
+    events = [
+        event
+        async for event in run_academic_workflow(
+            request,
+            project_dir=tmp_path,
+            runner=FakeAcademicRoleRunner(),
+        )
+    ]
+
+    report = EvalRunner(tmp_path).evaluate()
+    evidence_check = next(
+        check for check in report.checks if check.name == "evidence.grounding_markers"
+    )
+
+    assert events[-1].status == "complete"
+    assert evidence_check.passed is True
 
 
 @pytest.mark.asyncio

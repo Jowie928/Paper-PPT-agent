@@ -368,7 +368,7 @@ def _diagnosis(
             messages.append(f"{event.event_type} failed: {detail}")
 
     for check in eval_summary.checks:
-        if check.get("passed") is False:
+        if check.get("passed") is False and check.get("severity") == "error":
             messages.append(str(check.get("message") or check.get("name") or "Eval check failed."))
 
     if summary.get("status") == "error" and not messages:

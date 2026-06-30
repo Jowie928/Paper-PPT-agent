@@ -17,6 +17,24 @@ EXPECTED_ROLES_BY_WORKFLOW: dict[str, tuple[str, ...]] = {
 }
 
 TOOL_EVAL_WORKFLOWS = frozenset({"paper_summary", "literature_review", "paper_qa"})
+EVIDENCE_EVAL_WORKFLOWS = TOOL_EVAL_WORKFLOWS
+
+GROUNDING_MARKERS = (
+    "## evidence",
+    "evidence:",
+    "source:",
+    "sources:",
+    "citation:",
+    "citations:",
+    "reference:",
+    "references:",
+    "grounding",
+    "grounded",
+    "证据",
+    "引用",
+    "来源",
+    "依据",
+)
 
 EXPECTED_WRITE_TOOL_BY_ROLE: dict[str, str] = {
     "retrieval": "write_retrieval_notes",
@@ -93,6 +111,7 @@ class EvalRunner:
             + self.evaluate_planner(events, workflow_id)
             + self.evaluate_tools(events, workflow_id)
             + self.evaluate_artifacts(events, summary)
+            + self.evaluate_evidence(events, summary, workflow_id)
             + self.evaluate_robustness_cases(events)
         )
         passed = not any(check.severity == "error" and not check.passed for check in checks)
@@ -291,6 +310,56 @@ class EvalRunner:
             )
         return checks
 
+    def evaluate_evidence(
+        self,
+        events: list[TraceEvent] | None = None,
+        summary: dict[str, Any] | None = None,
+        workflow_id: str | None = None,
+    ) -> list[EvalCheck]:
+        events = events if events is not None else read_trace_events(self.project_dir)
+        summary = summary if summary is not None else self._read_summary()
+        workflow_id = workflow_id or _workflow_id(events, summary)
+        if workflow_id not in EVIDENCE_EVAL_WORKFLOWS:
+            return []
+
+        output_path = _final_output_path(events, summary)
+        if not output_path:
+            return [
+                EvalCheck(
+                    "evidence.grounding_markers",
+                    False,
+                    "warning",
+                    "No final academic output path was recorded for evidence checking.",
+                    metadata={"output_path": ""},
+                )
+            ]
+
+        resolved = _resolve_project_file(self.project_dir, output_path)
+        if resolved is None or not resolved.exists() or not resolved.is_file():
+            return [
+                EvalCheck(
+                    "evidence.grounding_markers",
+                    False,
+                    "warning",
+                    "Final academic output was not readable for evidence checking.",
+                    metadata={"output_path": output_path},
+                )
+            ]
+
+        content = resolved.read_text(encoding="utf-8", errors="replace").lower()
+        matched = [marker for marker in GROUNDING_MARKERS if marker in content]
+        return [
+            EvalCheck(
+                "evidence.grounding_markers",
+                bool(matched),
+                "warning",
+                "Final academic output includes explicit evidence/source grounding markers."
+                if matched
+                else "Final academic output does not include explicit evidence/source grounding markers.",
+                metadata={"output_path": output_path, "matched_markers": matched},
+            )
+        ]
+
     def evaluate_robustness_cases(
         self,
         events: list[TraceEvent] | None = None,
@@ -391,6 +460,32 @@ def _artifact_paths(events: list[TraceEvent], summary: dict[str, Any]) -> list[s
         for relative_path in event.artifact_paths:
             _append_path(paths, relative_path)
     return paths
+
+
+def _final_output_path(events: list[TraceEvent], summary: dict[str, Any]) -> str:
+    output_path = summary.get("output_path")
+    if output_path:
+        return str(output_path).replace("\\", "/")
+    for event in reversed(events):
+        if event.event_type == "workflow" and event.status == "complete":
+            metadata_output = event.metadata.get("output_path")
+            if metadata_output:
+                return str(metadata_output).replace("\\", "/")
+        for relative_path in reversed(event.artifact_paths):
+            normalized = str(relative_path).replace("\\", "/")
+            if "/outputs/" in normalized or normalized.startswith("outputs/"):
+                return normalized
+    return ""
+
+
+def _resolve_project_file(project_dir: Path, raw_path: str) -> Path | None:
+    candidate = Path(raw_path)
+    resolved = candidate.resolve() if candidate.is_absolute() else (project_dir / candidate).resolve()
+    try:
+        resolved.relative_to(project_dir)
+    except ValueError:
+        return None
+    return resolved
 
 
 def _missing_planner_metadata(metadata: dict[str, Any], workflow_id: str) -> list[str]:
