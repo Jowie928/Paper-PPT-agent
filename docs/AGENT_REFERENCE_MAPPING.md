@@ -61,6 +61,7 @@ Both are now true. Future module work should optimize one boundary at a time and
    - Replace simple keyword selection with planner scoring.
    - Keep workflow registry as the allowed action space.
    - Do not let the planner invent unregistered workflows in the first version.
+   - Future planner work should focus on step-level recovery/replan after structured role or tool failures, not a full Plan-and-Execute/ReAct loop until traces show that dynamic execution is needed.
 
 5. Trace and evaluation
    - Current V1 persists workflow, role, harness attempt, artifact, handoff, and export events.
@@ -77,6 +78,6 @@ Heavy modules are acceptable only when they protect a real boundary:
 - Prompts can become heavier when layered injection prevents prompt drift.
 - Harness can become heavier when repeated external role failures require trace-backed recovery or model fallback.
 - Trace/eval can become heavier when deterministic reports expose gaps that require LLM-as-judge or cross-run comparison.
-- Coordinator can become heavier when multiple workflows require explainable routing.
+- Coordinator can become heavier when multiple workflows require explainable routing or trace-backed step-level recovery.
 
 Do not add heavy abstractions only because a reference project has them.

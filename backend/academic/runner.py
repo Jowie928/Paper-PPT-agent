@@ -30,6 +30,7 @@ from backend.runtime.resource_gates import heavy_stage_slot
 ACADEMIC_TEXT_WORKFLOWS = frozenset({"paper_summary", "literature_review", "paper_qa"})
 ACADEMIC_FUTURE_WORK = (
     "Role-level resume/rerun from a failed agent step.",
+    "Planner-backed step-level recovery/replan after structured role or tool failures.",
     "Real MCP tool provider integration for paper search, citation, and file tools.",
     "Stronger citation checks that validate generated claims against retrieved source spans.",
     "Optional vector/embedding memory once cross-run retrieval is needed.",

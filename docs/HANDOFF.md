@@ -212,7 +212,7 @@ The project is ready for module-by-module optimization because:
 5. Trace/Eval V1 now records local run traces and deterministic eval reports.
 6. Academic demo closure now provides a single local command that runs workflow selection, multi-agent execution, tool writes, handoff, trace, and eval.
 
-Recommended next module: pick one focused boundary, such as memory quality, tool/MCP expansion, planner routing, or eval depth.
+Recommended next module: pick one focused boundary, such as memory quality, tool/MCP expansion, planner routing, step-level recovery/replan after structured failures, or eval depth.
 
 ## Next Step
 

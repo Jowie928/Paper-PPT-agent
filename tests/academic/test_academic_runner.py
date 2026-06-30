@@ -144,6 +144,7 @@ async def test_academic_workflow_handoff_records_future_work(tmp_path: Path) -> 
     assert events[-1].status == "complete"
     assert "## Future Work" in handoff_text
     assert "Role-level resume" in handoff_text
+    assert "step-level recovery/replan" in handoff_text
 
 
 @pytest.mark.asyncio
